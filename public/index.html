@@ -495,6 +495,7 @@ main{padding:22px 32px 60px;min-width:0}
       <p class="muted" style="font-size:12px;margin:4px 0 0">Votre numéro sert uniquement à vous connecter. Il n'est jamais affiché aux autres utilisateurs. <a href="/confidentialite" target="_blank" style="color:var(--pri)">Confidentialité</a></p>
     </form>
     <button type="button" class="btn ghost" style="width:100%;justify-content:center" onclick="openPublicPres()">🏟️ Découvrir le club AFM</button>
+    <a class="btn ghost" style="width:100%;justify-content:center;margin-top:8px;text-decoration:none" href="/joueurs">⭐ Nos talents (recruteurs)</a>
     <a href="/confidentialite" target="_blank" class="muted" style="font-size:12px">Politique de confidentialité</a>
     <button type="button" class="btn ghost" id="loginInstall" style="width:100%;justify-content:center;display:none" onclick="installApp()">📲 Installer l'application</button>
   </div>
@@ -573,7 +574,7 @@ const I = {
 /* ================= État & stockage (API du serveur) ================= */
 const LIB_COLS = ["histoire", "trophees", "membres", "galerie"];
 const COLS = ["players", "matches", "trainings", "finances", "annonces", "decisions", ...LIB_COLS];
-const S = { players: [], matches: [], trainings: [], finances: [], annonces: [], decisions: [], histoire: [], trophees: [], membres: [], galerie: [], comptes: [], users: [], fansCount: 0, fils: [], suggestions: [], iaDisponible: false,
+const S = { evaluations: [], videosDisponible: false, players: [], matches: [], trainings: [], finances: [], annonces: [], decisions: [], histoire: [], trophees: [], membres: [], galerie: [], comptes: [], users: [], fansCount: 0, fils: [], suggestions: [], iaDisponible: false,
   settings: { nom: "AFM", saison: "2026-2027", stade: "", devise: "FCFA", cotisation: 0 } };
 let ME = null, MODE = "loading", canWrite = true, LOADED = false;
 let IS_ADMIN = false, IS_STAFF = false, MY_ID = null, PREVIEW = null, PREVIEW_COMPTE = { id: "apercu", playerId: "", demandes: [] };
@@ -623,7 +624,7 @@ function applyState(d) {
   ME = d.user; IS_ADMIN = ME.role === "admin"; IS_STAFF = IS_ADMIN || ME.role === "dirigeant"; MY_ID = ME.id; canWrite = IS_STAFF;
   if (!IS_STAFF) PREVIEW = null;
   COLS.forEach(c => S[c] = d[c] || []);
-  S.comptes = d.comptes || []; S.users = d.users || []; S.fansCount = d.fansCount || 0; S.presentation = d.presentation || {}; S.fils = d.fils || []; S.suggestions = d.suggestions || []; S.iaDisponible = !!d.iaDisponible; S.stockage = d.stockage || "";
+  S.comptes = d.comptes || []; S.users = d.users || []; S.fansCount = d.fansCount || 0; S.presentation = d.presentation || {}; S.fils = d.fils || []; S.suggestions = d.suggestions || []; S.iaDisponible = !!d.iaDisponible; S.stockage = d.stockage || ""; S.evaluations = d.evaluations || []; S.videosDisponible = !!d.videosDisponible;
   if (d.settings) S.settings = { ...S.settings, ...d.settings };
   LOADED = true;
 }
@@ -951,7 +952,7 @@ function vPHome() {
     <div class="card kpi accent"><div class="lab">Mes buts</div><div class="val">${g[p.id] || 0}</div><div class="sub">${assistsBy()[p.id] || 0} passe(s) décisive(s)</div></div>
     <div class="card kpi"><div class="lab">Matchs joués</div><div class="val">${mp[p.id] || 0}</div><div class="sub">sur ${played().length} disputés</div></div>
     <div class="card kpi"><div class="lab">Présence</div><div class="val">${pr.total ? Math.round((pr.by[p.id] || 0) / pr.total * 100) + "%" : "—"}</div><div class="sub">${pr.by[p.id] || 0} séance(s) sur ${pr.total}</div></div>
-  </div>`) + (p ? convocCards(p) : "") + `
+  </div>`) + (p ? convocCards(p) + myEvalCard(p) : "") + `
   <div class="grid two">
     <div class="card next"><h3>Prochain match</h3>
       ${nx ? `<div class="vs"><div class="team">${nx.lieu === "Extérieur" ? esc(nx.adversaire) : nom}</div><div class="vsb">VS</div><div class="team">${nx.lieu === "Extérieur" ? nom : esc(nx.adversaire)}</div></div><div class="meta">${fmtDay(nx.date)}${nx.heure ? " · " + esc(nx.heure) : ""} · ${esc(nx.competition || "")} · ${esc(nx.lieu || "")}${nx.stade ? " (" + esc(nx.stade) + ")" : ""}</div>
@@ -1088,17 +1089,103 @@ function vPlayers() {
   const list = S.players.filter(p => (UI.pPoste === "Tous" || p.poste === UI.pPoste) && (`${p.prenom} ${p.nom} ${p.numero}`.toLowerCase().includes(q)))
     .sort((a, b) => POSTES.indexOf(a.poste) - POSTES.indexOf(b.poste) || (+a.numero || 99) - (+b.numero || 99));
   const unpaid = S.players.filter(p => p.cotisation === "En retard" || !p.cotisation).length;
-  return head("Joueurs", `${S.players.length} joueur(s) · ${unpaid} cotisation(s) en retard`, `<button class="btn" onclick="openForm('players')">${I.plus} Ajouter un joueur</button>`) + `
+  return head("Joueurs", `${S.players.length} joueur(s) · ${unpaid} cotisation(s) en retard`, `<button class="btn ghost" onclick="window.open('/joueurs','_blank')">🌍 Page talents</button><button class="btn" onclick="openForm('players')">${I.plus} Ajouter un joueur</button>`) + `
   <div class="toolbar">
     <input class="input search" id="pSearch" placeholder="Rechercher un joueur…" value="${esc(UI.pSearch)}" oninput="UI.pSearch=this.value;render()">
     <div class="seg">${["Tous", ...POSTES].map(x => `<button class="${UI.pPoste === x ? "on" : ""}" onclick="UI.pPoste='${x}';render()">${x}</button>`).join("")}</div>
   </div>
   <div class="card wrap">${list.length ? `<table class="tbl"><thead><tr><th>Joueur</th><th>Poste</th><th class="hide-m">Âge</th><th class="hide-m">Téléphone</th><th>Statut</th><th class="hide-m">Cotisation</th><th class="num">Matchs</th><th class="num hide-m">Min.</th><th class="num">Buts</th><th class="num">Passes</th><th class="num hide-m">🟨/🟥</th><th class="num hide-m">Présence</th><th></th></tr></thead><tbody>
-  ${list.map(p => `<tr><td><div class="who">${avatar(p)}<div><b>${esc(p.prenom)} ${esc(p.nom)}</b>${linked.has(p.id) ? `<small>✓ accès à l'espace joueur</small>` : IS_ADMIN ? `<small><a href="#" onclick="event.preventDefault();openUserForm(null,'${p.id}')" style="color:var(--pri)">Créer son accès</a></small>` : ""}</div></div></td>
+  ${list.map(p => `<tr><td><div class="who" style="cursor:pointer" onclick="if(!event.target.closest('a'))openPlayerFile('${p.id}')" title="Ouvrir la fiche">${avatar(p)}<div><b>${esc(p.prenom)} ${esc(p.nom)}${p.profilPublic ? ' <span title="Fiche publique" style="color:var(--gold)">★</span>' : ""}</b>${linked.has(p.id) ? `<small>✓ accès à l'espace joueur</small>` : IS_ADMIN ? `<small><a href="#" onclick="event.preventDefault();openUserForm(null,'${p.id}')" style="color:var(--pri)">Créer son accès</a></small>` : ""}</div></div></td>
   <td>${esc(p.poste || "—")}</td><td class="hide-m">${age(p.naissance) !== "" ? age(p.naissance) + " ans" : "—"}</td><td class="hide-m">${esc(p.telephone || "—")}</td>
   <td>${stTag(p.statut)}${(p.statut === "Blessé" || p.statut === "Suspendu") && p.retourPrevu ? `<br><small class="muted">retour ${fmtDate(p.retourPrevu)}</small>` : ""}</td><td class="hide-m"><span class="tag ${p.cotisation === "À jour" ? "t-green" : p.cotisation === "Exonéré" ? "t-grey" : "t-red"}">${esc(p.cotisation || "En retard")}</span></td>
   <td class="num">${mp[p.id] || 0}</td><td class="num hide-m">${mins[p.id] ? mins[p.id] + "'" : "—"}</td><td class="num"><b>${g[p.id] || 0}</b></td><td class="num">${ast[p.id] || 0}</td><td class="num hide-m">${cds[p.id] ? `${cds[p.id].j}/${cds[p.id].r}` : "—"}</td><td class="num hide-m">${pr.total ? Math.round((pr.by[p.id] || 0) / pr.total * 100) + "%" : "—"}</td>${actions("players", p.id)}</tr>`).join("")}
   </tbody></table>` : empty(S.players.length ? "Aucun joueur ne correspond" : "Aucun joueur pour l'instant. Ajoutez votre effectif.", "users")}</div>`;
+}
+
+/* ================= Fiche joueur : vidéos + évaluations ================= */
+const EVAL_CRIT = [["technique", "Technique", "#1e1882"], ["physique", "Physique", "#2e7d32"], ["vitesse", "Vitesse", "#e0a526"], ["tactique", "Intelligence de jeu", "#c62828"], ["mental", "Mental", "#7b1fa2"]];
+const evalsOf = pid => S.evaluations.filter(e => e.playerId === pid).sort((a, b) => String(a.date).localeCompare(String(b.date)));
+const evalAvg = e => { const v = EVAL_CRIT.map(([k]) => +((e.notes || {})[k]) || 0).filter(Boolean); return v.length ? (v.reduce((a, b) => a + b, 0) / v.length).toFixed(1) : "—"; };
+function evalChart(list) {
+  if (!list.length) return "";
+  if (list.length === 1) return `<div>${EVAL_CRIT.map(([k, l, c]) => { const v = +((list[0].notes || {})[k]) || 0; return `<div style="display:grid;grid-template-columns:140px 1fr 28px;gap:8px;align-items:center;margin:5px 0"><span style="font-size:13.5px">${l}</span><div class="bar"><i style="width:${v * 10}%;background:${c}"></i></div><b>${v || "–"}</b></div>`; }).join("")}<small class="muted">Ajoutez d'autres évaluations au fil de la saison pour voir la courbe de progression.</small></div>`;
+  const W = 640, H = 230, L = 30, R = 12, T = 12, B = 34, n = list.length, x = i => L + (W - L - R) * i / (n - 1), y = v => T + (H - T - B) * (1 - v / 10);
+  const grid = [0, 2, 4, 6, 8, 10].map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#e6e6f2"/><text x="${L - 6}" y="${y(v) + 4}" font-size="10" text-anchor="end" fill="#888">${v}</text>`).join("");
+  const xs = list.map((e, i) => `<text x="${x(i)}" y="${H - 12}" font-size="10" text-anchor="middle" fill="#666">${esc(fmtDate(e.date).replace(/ \d{4}$/, ""))}</text>`).join("");
+  const lines = EVAL_CRIT.map(([k, , c]) => { const pts = list.map((e, i) => [x(i), y(+((e.notes || {})[k]) || 0), +((e.notes || {})[k]) || 0]).filter(p => p[2]); if (!pts.length) return "";
+    return `<polyline fill="none" stroke="${c}" stroke-width="2.5" points="${pts.map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ")}"/>${pts.map(p => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.5" fill="${c}"/>`).join("")}`; }).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;max-height:260px">${grid}${xs}${lines}</svg>
+  <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:12.5px;margin-top:4px">${EVAL_CRIT.map(([, l, c]) => `<span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${c};margin-right:4px"></i>${l}</span>`).join("")}</div>`;
+}
+let PF = null;
+function openPlayerFile(id) { PF = { id, up: null }; pfRender(); $("#modal").classList.add("wide"); $("#ov").classList.add("open"); }
+function pfRender() {
+  const p = pById(PF.id); if (!p) return closeModal();
+  const mp = matchesPlayedBy()[p.id] || 0, g = goalsBy()[p.id] || 0, a = assistsBy()[p.id] || 0, mi = minutesBy()[p.id] || 0, cd = cardsBy()[p.id] || { j: 0, r: 0 };
+  const ev = evalsOf(p.id), vids = Array.isArray(p.videosR2) ? p.videosR2 : [], links = String(p.videos || "").split(/\s+/).filter(Boolean);
+  const pub = location.origin + "/joueurs/" + p.id;
+  $("#modal").innerHTML = `<header><h2>${esc(p.prenom)} ${esc(p.nom)}</h2><button class="icon-btn" onclick="closeModal()">${I.x}</button></header><div class="body" style="display:block">
+  <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">${avatar(p, 72)}<div style="flex:1;min-width:180px"><b style="font-size:18px">${p.numero ? "#" + esc(p.numero) + " · " : ""}${esc(p.poste || "")}</b><br><small class="muted">${age(p.naissance) !== "" ? age(p.naissance) + " ans · " : ""}${esc(p.nationalite || "")}${p.taille ? " · " + esc(p.taille) + " cm" : ""}${p.piedFort ? " · pied " + esc(p.piedFort.toLowerCase()) : ""}</small><br>${stTag(p.statut)}</div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" onclick="closeModal();openForm('players','${p.id}')">✏ Modifier</button>${p.profilPublic ? `<button class="btn ghost sm" onclick="window.open('${pub}','_blank')">🌍 Fiche publique</button><button class="btn gold sm" onclick="pfShare('${pub}')">🔗 Copier le lien</button>` : ""}</div></div>
+  ${p.profilPublic ? "" : `<p class="banner" style="margin-top:12px">La fiche publique « recruteurs » de ce joueur est désactivée. Activez-la avec ✏ Modifier → « Publier la fiche de ce joueur ».</p>`}
+  <div class="kpis" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px;margin-top:14px">${[["Matchs", mp], ["Minutes", mi ? mi + "'" : "—"], ["Buts", g], ["Passes", a], ["🟨 / 🟥", cd.j + " / " + cd.r]].map(([l, v]) => `<div class="card" style="padding:10px;text-align:center"><b style="font-size:22px">${v}</b><br><small class="muted">${l}</small></div>`).join("")}</div>
+
+  <h3 style="font-size:20px;margin:20px 0 8px">🎬 Vidéos</h3>
+  ${vids.length || links.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px">${vids.map(v => `<div class="card" style="padding:8px"><video src="${esc(v.url)}" controls preload="metadata" playsinline style="width:100%;border-radius:8px;background:#000;aspect-ratio:16/9"></video><div style="display:flex;align-items:center;gap:6px;margin-top:6px"><small style="flex:1">${esc(v.titre || "Vidéo")}<br><span class="muted">${esc(fmtDate(v.date))} · ${(v.size / 1048576).toFixed(0)} Mo</span></small><button class="icon-btn" title="Supprimer" onclick="pfDelVideo('${esc(v.key)}')">${I.trash}</button></div></div>`).join("")}
+  ${links.map(u => `<div class="card" style="padding:10px;display:flex;align-items:center;gap:8px"><span style="font-size:22px">▶</span><a href="${esc(u)}" target="_blank" rel="noopener" style="word-break:break-all;font-size:13px">${esc(u)}</a></div>`).join("")}</div>` : `<p class="muted">Aucune vidéo pour l'instant.</p>`}
+  ${S.videosDisponible ? `<div class="card" style="margin-top:12px;padding:12px"><b>Envoyer une vidéo</b> <small class="muted">(MP4 conseillé · 300 Mo max · idéalement 1 à 3 minutes de meilleures actions)</small>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><input class="input" type="file" id="pfFile" accept="video/mp4,video/quicktime,video/webm,video/3gpp,video/*" style="flex:1;min-width:200px"><input class="input" id="pfTitre" maxlength="80" placeholder="Titre (ex. Buts saison 2026)" style="flex:1;min-width:160px"><button class="btn" id="pfBtn" onclick="pfUpload()" ${PF.up ? "disabled" : ""}>⬆ Envoyer</button></div>
+    ${PF.up ? `<div style="margin-top:10px"><div class="bar"><i style="width:${PF.up.pct}%"></i></div><small class="muted">${PF.up.msg}</small></div>` : ""}</div>`
+    : `<p class="banner" style="margin-top:8px">L'envoi direct de vidéos n'est pas encore configuré (variables <b>R2_…</b> sur Render). Vous pouvez déjà ajouter des liens YouTube / Facebook avec ✏ Modifier.</p>`}
+
+  <h3 style="font-size:20px;margin:22px 0 8px">📈 Évaluations et progression</h3>
+  ${evalChart(ev)}
+  <div class="card" style="margin-top:12px;padding:12px"><b>Nouvelle évaluation</b> <small class="muted">(notes de 1 à 10)</small>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px 16px;margin-top:8px">${EVAL_CRIT.map(([k, l]) => `<label style="font-size:13.5px">${l} : <b id="ev_${k}_v">6</b><input type="range" min="1" max="10" value="6" id="ev_${k}" oninput="document.getElementById('ev_${k}_v').textContent=this.value" style="width:100%"></label>`).join("")}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><input class="input" type="date" id="evDate" value="${today()}" style="max-width:170px"><input class="input" id="evCom" maxlength="600" placeholder="Commentaire : points forts, axes de progrès…" style="flex:1;min-width:200px"><button class="btn" onclick="pfSaveEval()">Enregistrer</button></div>
+    <small class="muted">Le joueur voit ses évaluations dans son espace.${p.evalPublique ? " La dernière est affichée sur sa fiche publique." : ""}</small></div>
+  ${ev.length ? `<div class="list" style="margin-top:10px">${ev.slice().reverse().map(e => `<div class="li"><div><b>${esc(fmtDate(e.date))}</b> · moyenne <b>${evalAvg(e)}</b>/10<br><small class="muted">${EVAL_CRIT.map(([k, l]) => `${l} ${(e.notes || {})[k] || "–"}`).join(" · ")}</small>${e.commentaire ? `<br><small>« ${esc(e.commentaire)} »</small>` : ""}</div><button class="icon-btn" title="Supprimer" onclick="pfDelEval('${e.id}')">${I.trash}</button></div>`).join("")}</div>` : ""}
+  </div><footer><button class="btn" onclick="closeModal()">Fermer</button></footer>`;
+}
+function pfShare(url) { if (navigator.share) navigator.share({ title: document.title, url }).catch(() => {}); else navigator.clipboard.writeText(url).then(() => toast("Lien copié : collez-le dans WhatsApp ou un e-mail"), () => prompt("Lien de la fiche :", url)); }
+function pfSaveEval() {
+  const notes = {}; EVAL_CRIT.forEach(([k]) => notes[k] = +$("#ev_" + k).value);
+  const date = $("#evDate").value || today();
+  saveItem("evaluations", { id: uid(), playerId: PF.id, date, notes, commentaire: $("#evCom").value.trim().slice(0, 600), auteur: ME ? ME.nom || ME.username : "", createdAt: nowIso() });
+  toast("Évaluation enregistrée"); setTimeout(pfRender, 50);
+}
+function pfDelEval(id) { if (!confirm("Supprimer cette évaluation ?")) return; removeItem("evaluations", id); setTimeout(pfRender, 50); }
+const VID_TYPES = { mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", webm: "video/webm", "3gp": "video/3gpp", mkv: "video/x-matroska" };
+async function pfUpload() {
+  const f = $("#pfFile").files[0]; if (!f) { toast("Choisissez une vidéo"); return; }
+  const mime = VID_TYPES[(f.name.split(".").pop() || "").toLowerCase()] || f.type;
+  if (!Object.values(VID_TYPES).includes(mime)) { toast("Format non pris en charge : utilisez une vidéo MP4"); return; }
+  if (f.size > 300 * 1048576) { toast("Vidéo trop lourde (300 Mo max) : raccourcissez-la ou compressez-la"); return; }
+  const titre = $("#pfTitre").value.trim().slice(0, 80), pid = PF.id;
+  PF.up = { pct: 0, msg: "Préparation…" }; pfRender();
+  let r; try { r = await api("POST", "videos/upload", { playerId: pid, mime, size: f.size }); } catch (e) { PF.up = null; pfRender(); return apiErr(e); }
+  const xhr = new XMLHttpRequest(); xhr.open("PUT", r.upload); xhr.setRequestHeader("Content-Type", mime);
+  xhr.upload.onprogress = ev => { if (!PF || PF.id !== pid || !ev.lengthComputable) return; PF.up = { pct: Math.round(ev.loaded / ev.total * 100), msg: `Envoi : ${Math.round(ev.loaded / ev.total * 100)} % (${(ev.loaded / 1048576).toFixed(0)} / ${(ev.total / 1048576).toFixed(0)} Mo). Gardez cette fenêtre ouverte.` }; const b = document.querySelector("#modal .bar i"); if (b) { b.style.width = PF.up.pct + "%"; b.parentElement.nextElementSibling.textContent = PF.up.msg; } };
+  xhr.onload = () => {
+    if (xhr.status >= 200 && xhr.status < 300) {
+      const p = pById(pid); if (p) saveItem("players", { ...p, videosR2: [...(Array.isArray(p.videosR2) ? p.videosR2 : []), { key: r.key, url: r.url, titre, date: today(), size: f.size }], updatedAt: nowIso() });
+      toast("Vidéo envoyée ✅"); if (PF && PF.id === pid) { PF.up = null; setTimeout(pfRender, 60); }
+    } else { if (PF) PF.up = null; pfRender(); toast("Échec de l'envoi (" + xhr.status + "). Vérifiez la politique CORS du compartiment R2."); }
+  };
+  xhr.onerror = () => { if (PF) PF.up = null; pfRender(); toast("Envoi interrompu : vérifiez la connexion internet et la politique CORS sur Cloudflare."); };
+  xhr.send(f);
+}
+async function pfDelVideo(key) {
+  if (!confirm("Supprimer définitivement cette vidéo ?")) return;
+  const p = pById(PF.id); if (!p) return;
+  try { await api("POST", "videos/delete", { key }); } catch (e) { return apiErr(e); }
+  saveItem("players", { ...p, videosR2: (p.videosR2 || []).filter(v => v.key !== key), updatedAt: nowIso() }); toast("Vidéo supprimée"); setTimeout(pfRender, 60);
+}
+/* Espace joueur : mes évaluations */
+function myEvalCard(p) {
+  const ev = evalsOf(p.id); if (!ev.length) return "";
+  const last = ev[ev.length - 1];
+  return `<div class="card" style="margin-bottom:16px"><h3>📈 Mes évaluations</h3>${evalChart(ev)}<p style="margin:10px 0 0"><b>Dernière évaluation (${esc(fmtDate(last.date))})</b> : moyenne <b>${evalAvg(last)}</b>/10</p>${last.commentaire ? `<p class="muted" style="margin:4px 0 0">« ${esc(last.commentaire)} »</p>` : ""}</div>`;
 }
 
 /* ================= Matchs ================= */
@@ -1927,8 +2014,19 @@ function openForm(col, id) {
       field("Statut", `<select class="input" name="statut" onchange="document.getElementById('injBox').style.display=(this.value==='Blessé'||this.value==='Suspendu')?'contents':'none'">${opt(STATUTS, p.statut)}</select>`) + field("Cotisation", `<select class="input" name="cotisation">${opt(["À jour", "En retard", "Exonéré"], p.cotisation)}</select>`) +
       `<div id="injBox" style="display:${p.statut === "Blessé" || p.statut === "Suspendu" ? "contents" : "none"}">` + field("Blessure / motif de l'indisponibilité", inp("blessure", p.blessure, "text", 'placeholder="Ex. entorse cheville droite, suspension 2 matchs"')) + field("Retour prévu le", inp("retourPrevu", p.retourPrevu, "date")) +
       `<p class="full muted" style="margin:0;font-size:12.5px">🔒 Ces informations médicales ne sont visibles que par le staff et le joueur concerné.</p></div>` +
-      field("Notes", `<textarea class="input" name="notes" rows="2">${esc(p.notes || "")}</textarea>`, true) +
-      photoField(p.photo, 700);
+      field("Notes (staff)", `<textarea class="input" name="notes" rows="2">${esc(p.notes || "")}</textarea>`, true) +
+      photoField(p.photo, 700) +
+      `<div class="full" style="margin-top:6px;padding-top:12px;border-top:2px solid var(--line)"><h3 style="margin:0 0 4px;font-size:18px">⭐ Profil recruteurs</h3><small class="muted">Fiche publique visible par tous sur <b>${esc(location.host)}/joueurs</b>, à partager aux clubs et agents. N'y figurent jamais : téléphone, date de naissance complète, cotisation, notes, blessures.</small></div>` +
+      `<label class="full" style="flex-direction:row;align-items:center;gap:8px;font-weight:600"><input type="checkbox" name="profilPublic" style="width:auto" ${p.profilPublic ? "checked" : ""}> Publier la fiche de ce joueur</label>` +
+      `<p class="full banner" style="margin:0;font-size:12.5px">⚠️ Joueur mineur : obtenez l'accord des parents avant de publier sa fiche.</p>` +
+      field("Nationalité", inp("nationalite", p.nationalite || "Malienne")) + field("Pied fort", `<select class="input" name="piedFort">${opt(["", "Droit", "Gauche", "Les deux"], p.piedFort || "")}</select>`) +
+      field("Taille (cm)", inp("taille", p.taille, "number", 'min="100" max="230"')) + field("Poids (kg)", inp("poids", p.poids, "number", 'min="25" max="140"')) +
+      field("Autres postes", inp("postesSec", p.postesSec, "text", 'placeholder="Ex. Ailier droit, Milieu offensif"'), true) +
+      field("Présentation du joueur", `<textarea class="input" name="bio" rows="3" maxlength="1500" placeholder="Points forts, style de jeu, qualités…">${esc(p.bio || "")}</textarea>`, true) +
+      field("Parcours", `<textarea class="input" name="parcours" rows="2" maxlength="1500" placeholder="Ex. 2021-2023 : U15 AFM · 2024 : sélection régionale…">${esc(p.parcours || "")}</textarea>`, true) +
+      field("Liens vidéos YouTube / Facebook / TikTok (un par ligne)", `<textarea class="input" name="videos" rows="2" placeholder="https://youtu.be/…">${esc(p.videos || "")}</textarea>`, true) +
+      `<label class="full" style="flex-direction:row;align-items:center;gap:8px;font-weight:500"><input type="checkbox" name="evalPublique" style="width:auto" ${p.evalPublique ? "checked" : ""}> Afficher la dernière évaluation du staff sur la fiche publique</label>` +
+      `<small class="full muted">Pour <b>envoyer des vidéos</b> et noter les <b>évaluations</b>, ouvrez la fiche du joueur (clic sur son nom dans la liste).</small>`;
   }
   if (col === "matches") {
     const m = it || { date: today(), lieu: "Domicile", competition: "Championnat", stade: S.settings.stade, buteurs: [], convoques: [] };
@@ -2035,6 +2133,7 @@ function submitForm(f) {
   if (col === "finances") obj.montant = +obj.montant || 0;
   if (col === "annonces" && !id) obj.date = obj.createdAt;
   if (col === "annonces") obj.public = fd.has("public");
+  if (col === "players") { obj.profilPublic = fd.has("profilPublic"); obj.evalPublique = fd.has("evalPublique"); }
   saveItem(col, obj); closeModal(); toast(col === "annonces" && !id ? "Annonce publiée" : "Enregistré");
 }
 function askDelete(col, id) {
