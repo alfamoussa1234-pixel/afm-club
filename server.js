@@ -36,7 +36,7 @@ const KEY = SECRET && SECRET.length >= 16 ? SECRET : crypto.randomBytes(32).toSt
 /* ------------------------------------------------------------------ */
 const LIBRARY_COLS = ["histoire", "trophees", "membres", "galerie"];
 // Gérées par l'administration ET les dirigeants
-const STAFF_COLS = ["players", "matches", "trainings", "annonces", "decisions", ...LIBRARY_COLS];
+const STAFF_COLS = ["players", "matches", "trainings", "annonces", "decisions", "evaluations", ...LIBRARY_COLS];
 // Gérées uniquement par l'administrateur
 const ADMIN_ONLY_COLS = ["finances"];
 const DATA_COLS = [...STAFF_COLS, ...ADMIN_ONLY_COLS];
@@ -297,7 +297,7 @@ async function stateFor(user) {
     out.fils = [];
     out.annonces = annonces.filter(a => a.public === true);
     out.players = out.players.filter(p => p.statut !== "Inactif").map(p => (({ telephone, notes, naissance, cotisation, statut, blessure, retourPrevu, ...rest }) => rest)(p));
-    out.trainings = []; out.decisions = []; out.comptes = [];
+    out.trainings = []; out.decisions = []; out.comptes = []; out.evaluations = [];
     return out;
   }
   out.annonces = annonces;
@@ -320,11 +320,14 @@ async function stateFor(user) {
     out.fils = await store.all("fils");
     out.suggestions = (await store.all("suggestions")).map(s => user.role === "admin" ? s : (({ telephone, ...rest }) => rest)(s));
     out.iaDisponible = !!AI_KEY;
+    out.videosDisponible = R2.ok;
+    out.evaluations = await store.all("evaluations");
     out.stockage = store.kind;
     return out;
   }
   // joueur
   out.suggestions = [];
+  out.evaluations = (await store.all("evaluations")).filter(e => e.playerId === user.playerId);
   out.matches = out.matches.map(m => { const r = m.reponses && m.reponses[user.playerId]; const o = { ...m, reponses: r ? { [user.playerId]: r } : {} }; if (m.compo && m.compo.public === false) o.compo = null; return o; });
   out.players = out.players.map(p => p.id === user.playerId ? p : (({ blessure, retourPrevu, notes, ...rest }) => rest)(p));
   out.trainings = out.trainings.map(({ pointage, ...t }) => ({ ...t, pointe: !!((pointage && Object.keys(pointage).length) || (t.presents || []).length), pointage: pointage && pointage[user.playerId] ? { [user.playerId]: pointage[user.playerId] } : {}, presents: (t.presents || []).filter(id => id === user.playerId), seance: t.seance && t.seance.visibleJoueurs !== false ? t.seance : null }));
@@ -398,6 +401,7 @@ async function privacyPage(req, res) {
 <li><b>Joueurs</b> : nom, prénom, numéro de maillot, poste, date de naissance, téléphone, photo, statistiques sportives, présences aux entraînements et déclarations d'absence avec leur motif.</li>
 <li><b>Dirigeants et administrateurs</b> : identifiant, nom, téléphone éventuel.</li>
 <li><b>Photos</b> publiées par la direction du club (joueurs, membres, galerie, trophées).</li>
+<li><b>Fiches « talents » publiques</b> : uniquement pour les joueurs dont le club active le profil public (avec l'accord du joueur, ou de ses parents s'il est mineur) : prénom, nom, poste, âge, mensurations, statistiques, vidéos et présentation. L'adresse, le téléphone et la date de naissance complète ne sont jamais publiés. Les vidéos sont hébergées chez Cloudflare (R2).</li>
 </ul>
 <p>Les mots de passe sont chiffrés de manière irréversible (scrypt) : personne, pas même le club, ne peut les lire. L'application n'utilise ni publicité, ni outil de mesure d'audience, ni géolocalisation, et n'accède ni à vos contacts ni à votre appareil photo (les photos sont choisies volontairement par la direction).</p>
 <h2>Utilisation des données</h2>
@@ -449,13 +453,148 @@ async function serveMedia(req, res, id) {
   if (!user) {
     // Seules les photos de la présentation publique sont visibles sans compte
     const p = await getPresentation();
-    if (!PRES_PHOTOS.some(k => p[k] === id)) return fail(res, 401, "Connexion requise");
+    if (!PRES_PHOTOS.some(k => p[k] === id) && !(await store.all("players")).some(j => j.profilPublic && j.photo === id)) return fail(res, 401, "Connexion requise");
     isPublic = true;
   }
   const m = await store.getMedia(id);
   if (!m) return fail(res, 404, "Introuvable");
   res.writeHead(200, { "Content-Type": m.mime, "Cache-Control": (isPublic ? "public" : "private") + ", max-age=31536000, immutable", "X-Content-Type-Options": "nosniff" });
   res.end(m.data);
+}
+
+/* ------------------------------------------------------------------ */
+/* Vidéos : stockage Cloudflare R2 (compatible S3, liens présignés)     */
+/* ------------------------------------------------------------------ */
+const R2 = {
+  account: (process.env.R2_ACCOUNT_ID || "").trim(), bucket: (process.env.R2_BUCKET || "").trim(),
+  keyId: (process.env.R2_ACCESS_KEY_ID || "").trim(), secret: (process.env.R2_SECRET_ACCESS_KEY || "").trim(),
+  pub: (process.env.R2_PUBLIC_URL || "").trim().replace(/\/+$/, ""),
+};
+R2.ok = !!(R2.account && R2.bucket && R2.keyId && R2.secret && /^https:\/\//.test(R2.pub));
+const VIDEO_MAX = 300 * 1024 * 1024;
+function r2Presign(method, key, expires = 3600) {
+  const host = `${R2.account}.r2.cloudflarestorage.com`, now = new Date();
+  const amzDate = now.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, ""), day = amzDate.slice(0, 8);
+  const scope = `${day}/auto/s3/aws4_request`, enc = x => encodeURIComponent(x).replace(/[!'()*]/g, c => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+  const path = "/" + enc(R2.bucket) + "/" + key.split("/").map(enc).join("/");
+  const q = { "X-Amz-Algorithm": "AWS4-HMAC-SHA256", "X-Amz-Credential": `${R2.keyId}/${scope}`, "X-Amz-Date": amzDate, "X-Amz-Expires": String(expires), "X-Amz-SignedHeaders": "host" };
+  const qs = Object.keys(q).sort().map(k => enc(k) + "=" + enc(q[k])).join("&");
+  const creq = [method, path, qs, `host:${host}\n`, "host", "UNSIGNED-PAYLOAD"].join("\n");
+  const sts = ["AWS4-HMAC-SHA256", amzDate, scope, crypto.createHash("sha256").update(creq).digest("hex")].join("\n");
+  const h = (k, d) => crypto.createHmac("sha256", k).update(d).digest();
+  const sig = crypto.createHmac("sha256", h(h(h(h("AWS4" + R2.secret, day), "auto"), "s3"), "aws4_request")).update(sts).digest("hex");
+  return `https://${host}${path}?${qs}&X-Amz-Signature=${sig}`;
+}
+async function r2Delete(key) { if (!R2.ok || !/^joueurs\//.test(key)) return; const r = await fetch(r2Presign("DELETE", key, 300), { method: "DELETE", signal: AbortSignal.timeout(15000) }); if (!r.ok && r.status !== 404) throw new Error("R2 " + r.status); }
+
+/* ------------------------------------------------------------------ */
+/* Pages publiques des joueurs (recruteurs)                             */
+/* ------------------------------------------------------------------ */
+const EVAL_CRIT = [["technique", "Technique"], ["physique", "Physique"], ["vitesse", "Vitesse"], ["tactique", "Intelligence de jeu"], ["mental", "Mental"]];
+function srvPlayed(m) {
+  const sc = m.butsPour !== "" && m.butsPour != null && m.butsContre !== "" && m.butsContre != null;
+  if (!sc || ["Reporté", "Annulé"].includes(m.statut)) return false;
+  const k = kickoffUtc(m); return !!(m.fin || m.statut === "Terminé" || (k ? k + 120 * 60000 < Date.now() : m.date < new Date().toISOString().slice(0, 10)));
+}
+function srvGoals(m) { if (Array.isArray(m.buts)) return m.buts; const o = []; (m.buteurs || []).forEach(b => { for (let i = 0; i < (+b.buts || 1); i++) o.push({ playerId: b.playerId }); }); return o; }
+function srvMinutes(m) {
+  const c = m.compo; if (!c || !(c.titulaires || []).length) return null;
+  const D = Math.max(20, Math.min(130, +m.duree || 90)), on = {}, tot = {};
+  c.titulaires.forEach(t => on[t.playerId] = 0);
+  (m.events || []).filter(e => e.type === "sub" || e.type === "rouge").sort((a, b) => (+a.minute || 999) - (+b.minute || 999)).forEach(e => {
+    const mn = e.minute === "" || e.minute == null ? D : Math.max(0, Math.min(D, +e.minute || 0)); const out = e.type === "sub" ? e.out : e.playerId;
+    if (out in on) { tot[out] = (tot[out] || 0) + Math.max(0, mn - on[out]); delete on[out]; }
+    if (e.type === "sub" && e.in && !(e.in in on) && !(e.in in tot)) on[e.in] = mn;
+  });
+  Object.entries(on).forEach(([id, st]) => tot[id] = (tot[id] || 0) + Math.max(0, D - st)); return tot;
+}
+function playerStats(pid, matches) {
+  const st = { matchs: 0, titulaire: 0, minutes: 0, buts: 0, passes: 0, jaunes: 0, rouges: 0 };
+  matches.filter(srvPlayed).forEach(m => {
+    const mi = srvMinutes(m), g = srvGoals(m);
+    const played = mi ? (mi[pid] || 0) > 0 : (m.convoques || []).includes(pid) || g.some(x => x.playerId === pid || x.passeurId === pid);
+    if (played) st.matchs++; if (mi && mi[pid]) st.minutes += mi[pid];
+    if (m.compo && (m.compo.titulaires || []).some(t => t.playerId === pid)) st.titulaire++;
+    g.forEach(x => { if (x.playerId === pid) st.buts++; if (x.passeurId === pid) st.passes++; });
+    (m.events || []).forEach(e => { if (e.playerId === pid && e.type === "jaune") st.jaunes++; if (e.playerId === pid && e.type === "rouge") st.rouges++; });
+  });
+  return st;
+}
+const ageOf = d => { if (!/^\d{4}-\d{2}-\d{2}$/.test(d || "")) return null; const b = new Date(d), n = new Date(); let a = n.getFullYear() - b.getFullYear(); if (n.getMonth() < b.getMonth() || (n.getMonth() === b.getMonth() && n.getDate() < b.getDate())) a--; return a > 0 && a < 60 ? a : null; };
+function videoEmbed(url) {
+  const u = String(url || "").trim(); let m;
+  if ((m = u.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/))) return `<div class="vid"><iframe src="https://www.youtube-nocookie.com/embed/${m[1]}" title="Vidéo" loading="lazy" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`;
+  if (/^https:\/\/(www\.|m\.|web\.)?(facebook\.com|fb\.watch|tiktok\.com|instagram\.com)\//.test(u)) return `<a class="vlink" href="${escHtml(u)}" target="_blank" rel="noopener">▶ Voir la vidéo (${escHtml(new URL(u).hostname.replace(/^www\./, ""))})</a>`;
+  return "";
+}
+function publicShell(title, body, og = {}) {
+  return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escHtml(title)}</title><link rel="icon" href="/icon-192.png"><meta name="theme-color" content="#1e1882">
+<meta property="og:title" content="${escHtml(og.title || title)}"><meta property="og:description" content="${escHtml(og.desc || "")}">${og.image ? `<meta property="og:image" content="${escHtml(og.image)}">` : ""}<meta property="og:type" content="profile">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f2f2f8;color:#151632;line-height:1.5}
+a{color:#1e1882}.top{background:linear-gradient(135deg,#1e1882,#0d0b40);color:#fff;border-bottom:4px solid #e0a526}
+.top .in{max-width:1080px;margin:0 auto;padding:16px 18px;display:flex;align-items:center;gap:14px}.top img{width:56px;height:56px}
+.top b{font-size:20px;letter-spacing:.5px}.top small{display:block;color:#e0a526;font-weight:700;letter-spacing:1px;text-transform:uppercase;font-size:12px}
+.wrap{max-width:1080px;margin:0 auto;padding:22px 18px 60px}h1{color:#1e1882;margin:4px 0 6px;line-height:1.15}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:16px;margin-top:18px}
+.card{background:#fff;border-radius:16px;box-shadow:0 6px 20px rgba(20,20,80,.08);overflow:hidden;text-decoration:none;color:inherit;display:block;transition:transform .15s}
+a.card:hover{transform:translateY(-3px)}.ph{aspect-ratio:4/5;background:#1e1882 center/cover;display:grid;place-items:center;color:#fff;font-size:56px;font-weight:800;position:relative}
+.ph .num{position:absolute;top:10px;left:10px;background:#e0a526;color:#13105a;font-weight:800;border-radius:10px;padding:2px 10px;font-size:18px}
+.ci{padding:12px 14px}.ci b{font-size:18px;display:block}.ci small{color:#666}.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.chip{background:#eeeefa;color:#1e1882;border-radius:999px;padding:2px 10px;font-size:12.5px;font-weight:600}
+.hero{display:grid;grid-template-columns:300px 1fr;gap:24px;align-items:start}.hero .ph{border-radius:18px;box-shadow:0 10px 30px rgba(20,20,80,.2)}
+.info{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:14px 0}.info div{background:#fff;border-radius:12px;padding:10px 12px}
+.info span{display:block;font-size:12px;color:#777;text-transform:uppercase;letter-spacing:.5px}.info b{font-size:17px}
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px}.stats div{background:#1e1882;color:#fff;border-radius:12px;padding:12px;text-align:center}
+.stats b{display:block;font-size:28px;line-height:1}.stats span{font-size:12px;color:#d6d6f5}
+section{background:#fff;border-radius:16px;padding:18px;margin-top:18px;box-shadow:0 6px 20px rgba(20,20,80,.06)}section h2{margin:0 0 10px;color:#1e1882;font-size:20px}
+.bar{display:grid;grid-template-columns:150px 1fr 34px;gap:10px;align-items:center;margin:6px 0}.bar i{display:block;height:10px;border-radius:6px;background:#eeeefa;overflow:hidden}.bar i em{display:block;height:100%;background:linear-gradient(90deg,#1e1882,#e0a526)}
+.vgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:0 16px}.vid{position:relative;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:#000;margin:10px 0}.vid iframe,.vid video{position:absolute;inset:0;width:100%;height:100%;border:0}
+.vlink{display:inline-block;margin:6px 0;background:#eeeefa;padding:8px 12px;border-radius:10px;font-weight:600;text-decoration:none}
+.contact{background:linear-gradient(135deg,#1e1882,#0d0b40);color:#fff}.contact h2{color:#e0a526}.contact a{color:#fff;font-weight:700}
+.btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}.btn{background:#e0a526;color:#13105a;border:0;border-radius:10px;padding:10px 16px;font-weight:700;text-decoration:none;cursor:pointer;font-size:15px}
+.btn.w{background:#fff;color:#1e1882}.muted{color:#777}.foot{text-align:center;color:#888;font-size:13px;margin-top:30px}
+@media(max-width:720px){.hero{grid-template-columns:1fr}.hero .ph{max-width:320px}.bar{grid-template-columns:110px 1fr 30px}}
+</style></head><body><div class="top"><div class="in"><img src="/logo.png" alt=""><div><small>Talents du club</small><b>${escHtml(og.club || "AFM")} · Afrique Football Management</b></div></div></div><div class="wrap">${body}
+<p class="foot">© ${new Date().getFullYear()} ${escHtml(og.club || "AFM")} · <a href="/joueurs">Tous nos talents</a> · <a href="/">Application du club</a></p></div></body></html>`;
+}
+async function talentsPage(req, res, id) {
+  const s = (await store.get("settings", "club")) || {}, nom = s.nom || "AFM", pres = await getPresentation();
+  const players = (await store.all("players")).filter(p => p.profilPublic && p.statut !== "Inactif");
+  const matches = await store.all("matches");
+  const origin = "https://" + (req.headers["x-forwarded-host"] || req.headers.host || "");
+  const photo = p => p.photo ? `/media/${p.photo}` : "";
+  const html = (code, body) => { res.writeHead(code, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" }); res.end(body); };
+  if (!id) {
+    const POS = ["Gardien", "Défenseur", "Milieu", "Attaquant"];
+    const sorted = players.sort((a, b) => (POS.indexOf(a.poste) - POS.indexOf(b.poste)) || String(a.nom).localeCompare(b.nom));
+    const body = `<h1>Nos talents</h1><p class="muted">Joueurs formés à ${escHtml(nom)}, Bamako (Mali). Cliquez sur un joueur pour voir son profil, ses statistiques et ses vidéos.</p>
+    ${sorted.length ? `<div class="grid">${sorted.map(p => { const st = playerStats(p.id, matches), a = ageOf(p.naissance);
+      return `<a class="card" href="/joueurs/${p.id}"><div class="ph" style="${p.photo ? `background-image:url('${photo(p)}')` : ""}">${p.photo ? "" : escHtml((p.prenom || "?")[0] + (p.nom || "")[0])}${p.numero ? `<span class="num">${escHtml(p.numero)}</span>` : ""}</div>
+      <div class="ci"><b>${escHtml(p.prenom)} ${escHtml(p.nom)}</b><small>${escHtml(p.poste || "")}${a ? ` · ${a} ans` : ""}${p.nationalite ? ` · ${escHtml(p.nationalite)}` : ""}</small>
+      <div class="chips"><span class="chip">${st.matchs} match${st.matchs > 1 ? "s" : ""}</span><span class="chip">⚽ ${st.buts}</span><span class="chip">🅰 ${st.passes}</span>${p.piedFort ? `<span class="chip">Pied ${escHtml(p.piedFort.toLowerCase())}</span>` : ""}</div></div></a>`; }).join("")}</div>` : `<section><p>Aucun profil public pour le moment.</p></section>`}`;
+    return html(200, publicShell(`Nos talents — ${nom}`, body, { club: nom, desc: `Les joueurs de ${nom}, club de formation à Bamako (Mali).`, image: origin + "/icon-512.png" }));
+  }
+  const p = players.find(x => x.id === id);
+  if (!p) return html(404, publicShell(`Joueur introuvable — ${nom}`, `<section><h2>Profil introuvable</h2><p>Ce profil n'existe pas ou n'est plus public.</p><p><a href="/joueurs">← Voir tous nos talents</a></p></section>`, { club: nom }));
+  const st = playerStats(p.id, matches), a = ageOf(p.naissance), full = `${p.prenom} ${p.nom}`;
+  const evals = p.evalPublique ? (await store.all("evaluations")).filter(e => e.playerId === p.id).sort((x, y) => String(y.date).localeCompare(String(x.date))) : [];
+  const ev = evals[0];
+  const vids = [...(Array.isArray(p.videosR2) ? p.videosR2 : []).filter(v => v && v.url && R2.pub && String(v.url).startsWith(R2.pub)).map(v => `<div class="vid"><video src="${escHtml(v.url)}" controls preload="metadata" playsinline></video></div>${v.titre ? `<p class="muted" style="margin:-4px 0 10px">${escHtml(v.titre)}</p>` : ""}`),
+    ...String(p.videos || "").split(/\s+/).filter(Boolean).slice(0, 12).map(videoEmbed).filter(Boolean)];
+  const info = [["Poste", p.poste], ["Autres postes", p.postesSec], ["Âge", a ? a + " ans" : ""], ["Né en", /^\d{4}/.test(p.naissance || "") ? p.naissance.slice(0, 4) : ""], ["Nationalité", p.nationalite], ["Taille", p.taille ? p.taille + " cm" : ""], ["Poids", p.poids ? p.poids + " kg" : ""], ["Pied fort", p.piedFort], ["Numéro", p.numero]].filter(x => x[1]);
+  const contacts = [pres.telephone && `📞 <a href="tel:${escHtml(pres.telephone.replace(/\s/g, ""))}">${escHtml(pres.telephone)}</a>`, pres.whatsapp && `💬 <a href="https://wa.me/${escHtml(pres.whatsapp.replace(/\D/g, ""))}?text=${encodeURIComponent("Bonjour, je suis intéressé par le joueur " + full + " (" + nom + ").")}" target="_blank" rel="noopener">WhatsApp ${escHtml(pres.whatsapp)}</a>`, pres.email && `✉ <a href="mailto:${escHtml(pres.email)}?subject=${encodeURIComponent("Joueur " + full)}">${escHtml(pres.email)}</a>`].filter(Boolean);
+  const body = `<p><a href="/joueurs">← Tous nos talents</a></p><div class="hero"><div class="ph" style="${p.photo ? `background-image:url('${photo(p)}')` : ""}">${p.photo ? "" : escHtml((p.prenom || "?")[0] + (p.nom || "")[0])}${p.numero ? `<span class="num">${escHtml(p.numero)}</span>` : ""}</div>
+  <div><h1>${escHtml(full)}</h1><p class="muted" style="margin:0">${escHtml(p.poste || "Joueur")} · ${escHtml(nom)}${s.saison ? " · saison " + escHtml(s.saison) : ""}</p>
+  <div class="info">${info.map(([k, v]) => `<div><span>${escHtml(k)}</span><b>${escHtml(v)}</b></div>`).join("")}</div>
+  <div class="stats"><div><b>${st.matchs}</b><span>Matchs</span></div>${st.minutes ? `<div><b>${st.minutes}'</b><span>Minutes</span></div>` : ""}<div><b>${st.buts}</b><span>Buts</span></div><div><b>${st.passes}</b><span>Passes déc.</span></div>${st.titulaire ? `<div><b>${st.titulaire}</b><span>Titularisations</span></div>` : ""}<div><b>${st.jaunes}/${st.rouges}</b><span>🟨 / 🟥</span></div></div>
+  <div class="btns"><button class="btn" onclick="if(navigator.share){navigator.share({title:document.title,url:location.href}).catch(()=>{})}else{navigator.clipboard.writeText(location.href);this.textContent='Lien copié ✓'}">📤 Partager ce profil</button></div></div></div>
+  ${p.bio ? `<section><h2>Présentation</h2><p style="white-space:pre-line;margin:0">${escHtml(p.bio)}</p></section>` : ""}
+  ${ev ? `<section><h2>Évaluation du staff <small class="muted" style="font-size:13px;font-weight:400">(${escHtml(ev.date)})</small></h2>${EVAL_CRIT.filter(([k]) => ev.notes && ev.notes[k]).map(([k, l]) => `<div class="bar"><span>${l}</span><i><em style="width:${Math.max(0, Math.min(10, +ev.notes[k])) * 10}%"></em></i><b>${+ev.notes[k]}</b></div>`).join("")}</section>` : ""}
+  ${vids.length ? `<section><h2>Vidéos</h2><div class="vgrid">${vids.map(v => `<div>${v}</div>`).join("")}</div></section>` : ""}
+  ${p.parcours ? `<section><h2>Parcours</h2><p style="white-space:pre-line;margin:0">${escHtml(p.parcours)}</p></section>` : ""}
+  <section class="contact"><h2>Intéressé par ce joueur ?</h2><p style="margin:0 0 8px">Contactez la direction de ${escHtml(nom)} :</p>${contacts.length ? contacts.map(c => `<p style="margin:4px 0">${c}</p>`).join("") : `<p>Contact via l'application du club.</p>`}${pres.siege ? `<p class="muted" style="color:#c9c9ef;margin-top:10px">Siège : ${escHtml(pres.siege)}</p>` : ""}</section>`;
+  return html(200, publicShell(`${full} — ${p.poste || "Joueur"} · ${nom}`, body, { club: nom, title: `${full} · ${p.poste || "Joueur"} · ${nom}`, desc: `${a ? a + " ans · " : ""}${st.matchs} matchs, ${st.buts} buts, ${st.passes} passes décisives. Profil joueur ${nom} (Bamako, Mali).`, image: p.photo ? origin + photo(p) : origin + "/icon-512.png" }));
 }
 
 async function pushHooks(col, old, d, user) {
@@ -712,6 +851,26 @@ async function api(req, res, pathname) {
       return send(res, 200, { ok: true });
     }
     if (m === "DELETE") { await store.del("suggestions", seg[1]); return send(res, 200, { ok: true }); }
+  }
+
+  // Vidéos des joueurs : lien d'envoi direct vers Cloudflare R2
+  if (m === "POST" && seg[0] === "videos" && seg[1] === "upload") {
+    if (!R2.ok) return fail(res, 503, "Le stockage vidéo n'est pas configuré (variables R2_… sur Render).");
+    if (limited("vid:" + user.id, 40, 60 * 60e3)) return fail(res, 429, "Trop d'envois, réessayez dans une heure");
+    const b = await readBody(req, 4e3);
+    if (!validId(b.playerId) || !(await store.get("players", b.playerId))) return fail(res, 400, "Joueur introuvable");
+    const mime = String(b.mime || "");
+    const ext = { "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm", "video/3gpp": "3gp", "video/x-matroska": "mkv" }[mime];
+    if (!ext) return fail(res, 400, "Format non pris en charge : utilisez une vidéo MP4 (ou MOV / WebM).");
+    if (!(+b.size > 0) || +b.size > VIDEO_MAX) return fail(res, 400, "Vidéo trop lourde : 300 Mo maximum. Raccourcissez-la ou compressez-la.");
+    const key = `joueurs/${b.playerId}/${newId()}.${ext}`;
+    return send(res, 200, { upload: r2Presign("PUT", key, 3600), url: `${R2.pub}/${key}`, key });
+  }
+  if (m === "POST" && seg[0] === "videos" && seg[1] === "delete") {
+    const b = await readBody(req, 4e3); const key = String(b.key || "");
+    if (!/^joueurs\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\.(mp4|mov|webm|3gp|mkv)$/.test(key)) return fail(res, 400, "Vidéo invalide");
+    try { await r2Delete(key); } catch (e) { console.error("R2 suppression :", e.message); return fail(res, 502, "Suppression impossible pour le moment, réessayez."); }
+    return send(res, 200, { ok: true });
   }
 
   // IA : création d'une séance d'entraînement (ou d'un exercice) avec schémas tactiques
@@ -1055,6 +1214,8 @@ const server = http.createServer(async (req, res) => {
       return await api(req, res, pathname);
     }
     if (pathname.startsWith("/media/") && req.method === "GET") return await serveMedia(req, res, pathname.slice(7));
+    if ((pathname === "/joueurs" || pathname === "/joueurs/") && req.method === "GET") return await talentsPage(req, res, "");
+    if (/^\/joueurs\/[A-Za-z0-9_-]{1,64}$/.test(pathname) && req.method === "GET") return await talentsPage(req, res, pathname.slice(9));
     if (pathname === "/.well-known/assetlinks.json") return send(res, 200, assetLinks(), { "Cache-Control": "no-cache" });
     if (pathname === "/confidentialite" || pathname === "/confidentialite/" || pathname === "/suppression-compte") return await privacyPage(req, res);
     if (req.method !== "GET" && req.method !== "HEAD") return fail(res, 405, "Méthode non autorisée");
