@@ -1089,7 +1089,7 @@ function vPlayers() {
   const list = S.players.filter(p => (UI.pPoste === "Tous" || p.poste === UI.pPoste) && (`${p.prenom} ${p.nom} ${p.numero}`.toLowerCase().includes(q)))
     .sort((a, b) => POSTES.indexOf(a.poste) - POSTES.indexOf(b.poste) || (+a.numero || 99) - (+b.numero || 99));
   const unpaid = S.players.filter(p => p.cotisation === "En retard" || !p.cotisation).length;
-  return head("Joueurs", `${S.players.length} joueur(s) · ${unpaid} cotisation(s) en retard`, `<button class="btn ghost" onclick="window.open('/joueurs','_blank')">🌍 Page talents</button><button class="btn" onclick="openForm('players')">${I.plus} Ajouter un joueur</button>`) + `
+  return head("Joueurs", `${S.players.length} joueur(s) · ${unpaid} cotisation(s) en retard`, `${S.iaDisponible ? `<button class="btn ghost" onclick="iaFichesAll()">✨ Fiches IA</button>` : ""}<button class="btn ghost" onclick="window.open('/joueurs','_blank')">🌍 Page talents</button><button class="btn" onclick="openForm('players')">${I.plus} Ajouter un joueur</button>`) + `
   <div class="toolbar">
     <input class="input search" id="pSearch" placeholder="Rechercher un joueur…" value="${esc(UI.pSearch)}" oninput="UI.pSearch=this.value;render()">
     <div class="seg">${["Tous", ...POSTES].map(x => `<button class="${UI.pPoste === x ? "on" : ""}" onclick="UI.pPoste='${x}';render()">${x}</button>`).join("")}</div>
@@ -1108,7 +1108,7 @@ const evalsOf = pid => S.evaluations.filter(e => e.playerId === pid).sort((a, b)
 const evalAvg = e => { const v = EVAL_CRIT.map(([k]) => +((e.notes || {})[k]) || 0).filter(Boolean); return v.length ? (v.reduce((a, b) => a + b, 0) / v.length).toFixed(1) : "—"; };
 function evalChart(list) {
   if (!list.length) return "";
-  if (list.length === 1) return `<div>${EVAL_CRIT.map(([k, l, c]) => { const v = +((list[0].notes || {})[k]) || 0; return `<div style="display:grid;grid-template-columns:140px 1fr 28px;gap:8px;align-items:center;margin:5px 0"><span style="font-size:13.5px">${l}</span><div class="bar"><i style="width:${v * 10}%;background:${c}"></i></div><b>${v || "–"}</b></div>`; }).join("")}<small class="muted">Ajoutez d'autres évaluations au fil de la saison pour voir la courbe de progression.</small></div>`;
+  if (list.length === 1) return `<div>${EVAL_CRIT.map(([k, l, c]) => { const v = +((list[0].notes || {})[k]) || 0; return `<div style="display:grid;grid-template-columns:140px 1fr 28px;gap:8px;align-items:center;margin:5px 0"><span style="font-size:13.5px">${l}</span><div class="bar"><i style="width:${v * 10}%;background:${c}"></i></div><b>${v || "–"}</b></div>`; }).join("")}${isAdminView() ? `<small class="muted">Ajoutez d'autres évaluations au fil de la saison pour voir la courbe de progression.</small>` : ""}</div>`;
   const W = 640, H = 230, L = 30, R = 12, T = 12, B = 34, n = list.length, x = i => L + (W - L - R) * i / (n - 1), y = v => T + (H - T - B) * (1 - v / 10);
   const grid = [0, 2, 4, 6, 8, 10].map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#e6e6f2"/><text x="${L - 6}" y="${y(v) + 4}" font-size="10" text-anchor="end" fill="#888">${v}</text>`).join("");
   const xs = list.map((e, i) => `<text x="${x(i)}" y="${H - 12}" font-size="10" text-anchor="middle" fill="#666">${esc(fmtDate(e.date).replace(/ \d{4}$/, ""))}</text>`).join("");
@@ -1127,6 +1127,7 @@ function pfRender() {
   $("#modal").innerHTML = `<header><h2>${esc(p.prenom)} ${esc(p.nom)}</h2><button class="icon-btn" onclick="closeModal()">${I.x}</button></header><div class="body" style="display:block">
   <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">${avatar(p, 72)}<div style="flex:1;min-width:180px"><b style="font-size:18px">${p.numero ? "#" + esc(p.numero) + " · " : ""}${esc(p.poste || "")}</b><br><small class="muted">${age(p.naissance) !== "" ? age(p.naissance) + " ans · " : ""}${esc(p.nationalite || "")}${p.taille ? " · " + esc(p.taille) + " cm" : ""}${p.piedFort ? " · pied " + esc(p.piedFort.toLowerCase()) : ""}</small><br>${stTag(p.statut)}</div>
   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" onclick="closeModal();openForm('players','${p.id}')">✏ Modifier</button>${p.profilPublic ? `<button class="btn ghost sm" onclick="window.open('${pub}','_blank')">🌍 Fiche publique</button><button class="btn gold sm" onclick="pfShare('${pub}')">🔗 Copier le lien</button>` : ""}</div></div>
+  ${(() => { const sc = ficheScore(p); return `<div class="card" style="margin-top:12px;padding:12px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b>Fiche complète à ${sc.pct} %</b><div class="bar" style="flex:1;min-width:120px"><i style="width:${sc.pct}%"></i></div>${S.iaDisponible ? `<button class="btn gold sm" id="pfIaBtn" onclick="this.disabled=true;this.textContent='✨ Rédaction…';iaFicheSave('${p.id}').then(()=>setTimeout(pfRender,80))">✨ ${p.bio ? "Réécrire" : "Rédiger"} la présentation avec l'IA</button>` : ""}</div>${sc.missing.length ? `<small class="muted">À compléter : ${sc.missing.join(" · ")}</small>` : `<small class="muted">Parfait : fiche prête pour les recruteurs.</small>`}${p.bio ? `<p style="margin:8px 0 0;white-space:pre-line;font-size:14px">${esc(p.bio)}</p>` : ""}</div>`; })()}
   ${p.profilPublic ? "" : `<p class="banner" style="margin-top:12px">La fiche publique « recruteurs » de ce joueur est désactivée. Activez-la avec ✏ Modifier → « Publier la fiche de ce joueur ».</p>`}
   <div class="kpis" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px;margin-top:14px">${[["Matchs", mp], ["Minutes", mi ? mi + "'" : "—"], ["Buts", g], ["Passes", a], ["🟨 / 🟥", cd.j + " / " + cd.r]].map(([l, v]) => `<div class="card" style="padding:10px;text-align:center"><b style="font-size:22px">${v}</b><br><small class="muted">${l}</small></div>`).join("")}</div>
 
@@ -1186,6 +1187,54 @@ function myEvalCard(p) {
   const ev = evalsOf(p.id); if (!ev.length) return "";
   const last = ev[ev.length - 1];
   return `<div class="card" style="margin-bottom:16px"><h3>📈 Mes évaluations</h3>${evalChart(ev)}<p style="margin:10px 0 0"><b>Dernière évaluation (${esc(fmtDate(last.date))})</b> : moyenne <b>${evalAvg(last)}</b>/10</p>${last.commentaire ? `<p class="muted" style="margin:4px 0 0">« ${esc(last.commentaire)} »</p>` : ""}</div>`;
+}
+
+/* ================= Fiches : IA + complétude + vue fans ================= */
+function ficheScore(p) {
+  const items = [["Photo", !!p.photo], ["Date de naissance", !!p.naissance], ["Taille / poids", !!(p.taille && p.poids)], ["Pied fort", !!p.piedFort], ["Présentation", !!(p.bio && p.bio.length > 60)], ["Version anglaise", !!p.bioEn], ["Vidéo", !!((p.videosR2 || []).length || String(p.videos || "").trim())], ["Évaluation du staff", evalsOf(p.id).length > 0], ["Matchs joués", (matchesPlayedBy()[p.id] || 0) > 0]];
+  return { pct: Math.round(items.filter(x => x[1]).length / items.length * 100), missing: items.filter(x => !x[1]).map(x => x[0]) };
+}
+async function iaFicheForm(id) {
+  const f = $("#modal form") || $("#modal"); const v = n => { const e = f.querySelector(`[name="${n}"]`); return e ? e.value : ""; };
+  const joueur = {}; ["prenom", "nom", "poste", "naissance", "nationalite", "taille", "poids", "piedFort", "postesSec", "bio"].forEach(k => joueur[k] = v(k));
+  const b = $("#iaFicheBtn"); if (b) { b.disabled = true; b.textContent = "✨ Rédaction…"; }
+  try {
+    const r = await api("POST", "ia/fiche", { playerId: id || "", joueur });
+    const set = (n, x) => { const e = f.querySelector(`[name="${n}"]`); if (e && x) e.value = x; };
+    set("bio", r.bio); set("bioEn", r.bioEn); set("pointsForts", r.pointsForts); toast("Fiche rédigée : relisez, puis enregistrez");
+  } catch (e) { apiErr(e); }
+  if (b) { b.disabled = false; b.textContent = "✨ Rédiger"; }
+}
+async function iaFicheSave(id, quiet) {
+  const p = pById(id); if (!p) return false;
+  try { const r = await api("POST", "ia/fiche", { playerId: id }); const p2 = pById(id) || p; await saveItem("players", { ...p2, bio: r.bio || p2.bio, bioEn: r.bioEn || p2.bioEn, pointsForts: r.pointsForts || p2.pointsForts, updatedAt: nowIso() }); if (!quiet) toast("Fiche complétée par l'IA ✅"); return true; }
+  catch (e) { if (!quiet) apiErr(e); else toast(e.message || "Erreur IA"); return false; }
+}
+async function iaFichesAll() {
+  const list = S.players.filter(p => p.profilPublic && p.statut !== "Inactif" && !(p.bio && p.bioEn));
+  if (!list.length) { toast("Toutes les fiches publiées ont déjà une présentation"); return; }
+  if (!confirm(`L'IA va rédiger la présentation de ${list.length} joueur(s) à fiche publique. Continuer ?`)) return;
+  let ok = 0; for (const [i, p] of list.entries()) { toast(`✨ ${i + 1}/${list.length} : ${p.prenom} ${p.nom}…`); if (await iaFicheSave(p.id, true)) ok++; }
+  toast(`✨ ${ok} fiche(s) complétée(s). Relisez-les dans la fiche de chaque joueur.`);
+}
+function openFanPlayer(id) {
+  const p = pById(id); if (!p) return;
+  const mp = matchesPlayedBy()[p.id] || 0, g = goalsBy()[p.id] || 0, a = assistsBy()[p.id] || 0, mi = minutesBy()[p.id] || 0, cd = cardsBy()[p.id] || { j: 0, r: 0 };
+  const ev = S.evaluations.filter(e => e.playerId === p.id).sort((x, y) => String(y.date).localeCompare(String(x.date)))[0];
+  const yt = u => { const m = String(u).match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/); return m ? m[1] : ""; };
+  const links = String(p.videos || "").split(/\s+/).filter(Boolean);
+  const info = [["Âge", p.age ? p.age + " ans" : ""], ["Nationalité", p.nationalite], ["Taille", p.taille ? p.taille + " cm" : ""], ["Poids", p.poids ? p.poids + " kg" : ""], ["Pied fort", p.piedFort], ["Autres postes", p.postesSec]].filter(x => x[1]);
+  $("#modal").innerHTML = `<header><h2>${esc(p.prenom)} ${esc(p.nom)}</h2><button class="icon-btn" onclick="closeModal()">${I.x}</button></header><div class="body" style="display:block">
+  <div style="display:flex;gap:14px;align-items:center">${avatar(p, 72)}<div><b style="font-size:18px">${p.numero ? "#" + esc(p.numero) + " · " : ""}${esc(p.poste || "")}</b><br><small class="muted">${esc(S.settings.nom || "AFM")} · saison ${esc(S.settings.saison || "")}</small></div></div>
+  ${info.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin-top:12px">${info.map(([k, v]) => `<div class="card" style="padding:8px 10px"><small class="muted">${k}</small><br><b>${esc(v)}</b></div>`).join("")}</div>` : ""}
+  <h3 style="font-size:18px;margin:16px 0 8px">Statistiques</h3>
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:8px">${[["Matchs", mp], ["Minutes", mi ? mi + "'" : "—"], ["Buts", g], ["Passes déc.", a], ["🟨 / 🟥", cd.j + " / " + cd.r]].map(([l, v]) => `<div class="card" style="padding:10px;text-align:center;background:var(--blue,#1e1882);color:#fff"><b style="font-size:22px">${v}</b><br><small style="color:#d6d6f5">${l}</small></div>`).join("")}</div>
+  ${p.bio ? `<h3 style="font-size:18px;margin:16px 0 6px">Présentation</h3><p style="white-space:pre-line;margin:0">${esc(p.bio)}</p>` : ""}
+  ${p.pointsForts ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${String(p.pointsForts).split(",").map(x => x.trim()).filter(Boolean).map(x => `<span class="tag t-pri">✓ ${esc(x)}</span>`).join("")}</div>` : ""}
+  ${ev ? `<h3 style="font-size:18px;margin:16px 0 6px">Évaluation du staff <small class="muted" style="font-size:12px">(${esc(fmtDate(ev.date))})</small></h3>${evalChart([ev])}` : ""}
+  ${(p.videosR2 || []).length || links.length ? `<h3 style="font-size:18px;margin:16px 0 6px">Vidéos</h3>${(p.videosR2 || []).map(v => `<video src="${esc(v.url)}" controls preload="metadata" playsinline style="width:100%;border-radius:10px;background:#000;aspect-ratio:16/9;margin-bottom:8px"></video>`).join("")}${links.map(u => yt(u) ? `<div style="position:relative;aspect-ratio:16/9;margin-bottom:8px"><iframe src="https://www.youtube-nocookie.com/embed/${yt(u)}" style="position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:10px" allowfullscreen loading="lazy"></iframe></div>` : `<p><a href="${esc(u)}" target="_blank" rel="noopener">▶ Voir la vidéo</a></p>`).join("")}` : ""}
+  </div><footer>${p.profilPublic ? `<button class="btn ghost" onclick="window.open('/joueurs/${p.id}','_blank')">🌍 Fiche recruteur</button>` : ""}<button class="btn" onclick="closeModal()">Fermer</button></footer>`;
+  $("#ov").classList.add("open");
 }
 
 /* ================= Matchs ================= */
@@ -2022,7 +2071,10 @@ function openForm(col, id) {
       field("Nationalité", inp("nationalite", p.nationalite || "Malienne")) + field("Pied fort", `<select class="input" name="piedFort">${opt(["", "Droit", "Gauche", "Les deux"], p.piedFort || "")}</select>`) +
       field("Taille (cm)", inp("taille", p.taille, "number", 'min="100" max="230"')) + field("Poids (kg)", inp("poids", p.poids, "number", 'min="25" max="140"')) +
       field("Autres postes", inp("postesSec", p.postesSec, "text", 'placeholder="Ex. Ailier droit, Milieu offensif"'), true) +
-      field("Présentation du joueur", `<textarea class="input" name="bio" rows="3" maxlength="1500" placeholder="Points forts, style de jeu, qualités…">${esc(p.bio || "")}</textarea>`, true) +
+      (S.iaDisponible ? `<div class="full ia-card" style="padding:10px 14px"><p style="margin:0"><b>✨ Fiche rédigée par l'IA</b>L'IA écrit la présentation (français + anglais) et les points forts à partir du poste, de l'âge, des mensurations, des statistiques et des évaluations.</p><button type="button" class="btn gold sm" id="iaFicheBtn" onclick="iaFicheForm('${it ? it.id : ""}')">✨ Rédiger</button></div>` : "") +
+      field("Présentation du joueur", `<textarea class="input" name="bio" rows="4" maxlength="1500" placeholder="Points forts, style de jeu, qualités…">${esc(p.bio || "")}</textarea>`, true) +
+      field("Points forts (séparés par des virgules)", inp("pointsForts", p.pointsForts, "text", 'maxlength="300" placeholder="Ex. Vitesse, Dribble, Finition du pied gauche"'), true) +
+      field("Présentation en anglais (recruteurs étrangers)", `<textarea class="input" name="bioEn" rows="3" maxlength="1500" placeholder="Profile in English…">${esc(p.bioEn || "")}</textarea>`, true) +
       field("Parcours", `<textarea class="input" name="parcours" rows="2" maxlength="1500" placeholder="Ex. 2021-2023 : U15 AFM · 2024 : sélection régionale…">${esc(p.parcours || "")}</textarea>`, true) +
       field("Liens vidéos YouTube / Facebook / TikTok (un par ligne)", `<textarea class="input" name="videos" rows="2" placeholder="https://youtu.be/…">${esc(p.videos || "")}</textarea>`, true) +
       `<label class="full" style="flex-direction:row;align-items:center;gap:8px;font-weight:500"><input type="checkbox" name="evalPublique" style="width:auto" ${p.evalPublique ? "checked" : ""}> Afficher la dernière évaluation du staff sur la fiche publique</label>` +
@@ -2645,8 +2697,8 @@ function vFEffectif() {
   const g = goalsBy(), ast = assistsBy();
   const groups = POSTES.map(po => [po, S.players.filter(p => p.poste === po && p.statut !== "Inactif").sort((a, b) => (+a.numero || 99) - (+b.numero || 99))]).filter(x => x[1].length);
   const plural = { Gardien: "Gardiens", "Défenseur": "Défenseurs", Milieu: "Milieux", Attaquant: "Attaquants" };
-  return `<div class="top"><div><h1>Effectif</h1><p>Les joueurs de l'AFM · saison ${esc(S.settings.saison || "")}</p></div></div>` +
-    (groups.length ? groups.map(([po, ps]) => `<h2 style="margin:18px 0 10px;font-size:22px">${plural[po] || po}</h2><div class="lib-grid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))">${ps.map(p => `<div class="pcard"><div class="ph">${p.photo ? `<img src="/media/${esc(p.photo)}" alt="" loading="lazy"><span class="nb">${esc(p.numero || "")}</span>` : `<span class="num">${esc(p.numero || "–")}</span>`}</div><div class="bd"><b>${esc(p.prenom)} ${esc(p.nom)}</b><small>${esc(p.poste || "")}${g[p.id] ? ` · ⚽ ${g[p.id]}` : ""}${ast[p.id] ? ` · 🅰 ${ast[p.id]}` : ""}</small></div></div>`).join("")}</div>`).join("") : `<div class="card">${empty("L'effectif sera bientôt présenté ici.", "users")}</div>`);
+  return `<div class="top"><div><h1>Effectif</h1><p>Les joueurs de l'AFM · saison ${esc(S.settings.saison || "")} · touchez un joueur pour voir ses statistiques</p></div><a class="btn ghost" href="/joueurs" target="_blank" style="text-decoration:none">⭐ Fiches recruteurs</a></div>` +
+    (groups.length ? groups.map(([po, ps]) => `<h2 style="margin:18px 0 10px;font-size:22px">${plural[po] || po}</h2><div class="lib-grid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))">${ps.map(p => `<div class="pcard" style="cursor:pointer" onclick="openFanPlayer('${p.id}')" title="Voir les statistiques"><div class="ph">${p.photo ? `<img src="/media/${esc(p.photo)}" alt="" loading="lazy"><span class="nb">${esc(p.numero || "")}</span>` : `<span class="num">${esc(p.numero || "–")}</span>`}</div><div class="bd"><b>${esc(p.prenom)} ${esc(p.nom)}</b><small>${esc(p.poste || "")}${g[p.id] ? ` · ⚽ ${g[p.id]}` : ""}${ast[p.id] ? ` · 🅰 ${ast[p.id]}` : ""}${p.profilPublic ? ` · <span style="color:var(--gold)">★</span>` : ""}</small></div></div>`).join("")}</div>`).join("") : `<div class="card">${empty("L'effectif sera bientôt présenté ici.", "users")}</div>`);
 }
 
 /* ================= Notifications push + badge ================= */
