@@ -36,7 +36,7 @@ const KEY = SECRET && SECRET.length >= 16 ? SECRET : crypto.randomBytes(32).toSt
 /* ------------------------------------------------------------------ */
 const LIBRARY_COLS = ["histoire", "trophees", "membres", "galerie"];
 // Gérées par l'administration ET les dirigeants
-const STAFF_COLS = ["players", "matches", "trainings", "annonces", "decisions", "evaluations", ...LIBRARY_COLS];
+const STAFF_COLS = ["players", "matches", "trainings", "annonces", "decisions", "evaluations", "boutique", ...LIBRARY_COLS];
 // Gérées uniquement par l'administrateur
 const ADMIN_ONLY_COLS = ["finances"];
 const DATA_COLS = [...STAFF_COLS, ...ADMIN_ONLY_COLS];
@@ -139,8 +139,10 @@ async function currentUser(req) {
 const locks = new Map();
 function withLock(key, fn) {
   const prev = locks.get(key) || Promise.resolve();
-  const next = prev.catch(() => {}).then(fn);
-  locks.set(key, next.finally(() => { if (locks.get(key) === next) locks.delete(key); }));
+  const next = prev.then(fn);
+  // « done » ne rejette jamais : une erreur dans fn() ne doit ni bloquer la file ni arrêter le serveur
+  const done = next.then(() => {}, () => {}).finally(() => { if (locks.get(key) === done) locks.delete(key); });
+  locks.set(key, done);
   return next;
 }
 const MAX_MESSAGES = 500;
@@ -290,6 +292,12 @@ async function stateFor(user) {
   out.matches = await store.all("matches");
   out.players = await store.all("players");
   const annonces = await store.all("annonces");
+  const articles = await store.all("boutique");
+  out.boutique = isStaff(user) ? articles : articles.filter(a => a.actif !== false);
+  out.boutiqueInfos = (await store.get("settings", "boutique")) || {};
+  delete out.boutiqueInfos.id;
+  const commandes = await store.all("commandes");
+  out.commandes = isStaff(user) ? commandes : commandes.filter(c => c.userId === user.id);
 
   if (user.role === "fan") {
     out.matches = out.matches.map(({ convoques, reponses, ...m }) => (m.compo && m.compo.public === false ? { ...m, compo: null } : m));
@@ -475,6 +483,15 @@ const R2 = {
 };
 R2.ok = !!(R2.account && R2.bucket && R2.keyId && R2.secret && /^https:\/\//.test(R2.pub));
 const VIDEO_MAX = 300 * 1024 * 1024;
+const SHOP_PHOTOS = ["photo", "photo2", "photo3", "photo4"];
+const YT_RE = /^https:\/\/(www\.|m\.)?(youtube\.com\/(watch\?|shorts\/|live\/)|youtu\.be\/)[^\s<>"']+$/i;
+async function rendreStock(c) {
+  if (c.stockRendu) return;
+  for (const l of c.lignes || []) {
+    const a = await store.get("boutique", l.articleId);
+    if (a && a.stock !== "" && a.stock != null && !isNaN(+a.stock)) { const { id, ...body } = a; body.stock = +a.stock + (+l.qte || 0); await store.put("boutique", l.articleId, body); }
+  }
+}
 function r2Presign(method, key, expires = 3600) {
   const host = `${R2.account}.r2.cloudflarestorage.com`, now = new Date();
   const amzDate = now.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, ""), day = amzDate.slice(0, 8);
@@ -817,6 +834,65 @@ async function api(req, res, pathname) {
   }
 
   // ---- Administration et dirigeants ----
+
+  // ---- Boutique : commandes (tous les comptes connectés) ----
+  if (m === "POST" && seg[0] === "commandes" && !seg[1]) {
+    const infos = (await store.get("settings", "boutique")) || {};
+    if (infos.ouverte === false) return fail(res, 403, "La boutique est fermée pour le moment.");
+    if (limited("cmd:" + user.id, 15, 60 * 60e3)) return fail(res, 429, "Trop de commandes en peu de temps, réessayez plus tard.");
+    const b = await readBody(req, 2e4);
+    const items = Array.isArray(b.items) ? b.items.slice(0, 30) : [];
+    if (!items.length) return fail(res, 400, "Votre panier est vide");
+    const telephone = clean(b.telephone).slice(0, 30) || user.telephone || "";
+    if (!/\d{6,}/.test(telephone.replace(/\D/g, ""))) return fail(res, 400, "Indiquez un numéro de téléphone pour que le club vous contacte");
+    const livraison = b.livraison === "livraison" ? "livraison" : "retrait";
+    const adresse = clean(b.adresse).slice(0, 200);
+    if (livraison === "livraison" && adresse.length < 3) return fail(res, 400, "Indiquez l'adresse de livraison");
+    let result;
+    try {
+      result = await withLock("boutique", async () => {
+        const lignes = []; const maj = {};
+        for (const it of items) {
+          if (!it || !validId(it.articleId)) throw new Error("Article invalide");
+          const a = maj[it.articleId] || (await store.get("boutique", it.articleId));
+          if (!a || a.actif === false) throw new Error("Un article de votre panier n'est plus disponible");
+          const qte = Math.max(1, Math.min(50, Math.floor(+it.qte || 1)));
+          const tailles = String(a.tailles || "").split(",").map(x => x.trim()).filter(Boolean);
+          const taille = clean(it.taille).slice(0, 20);
+          if (tailles.length && !tailles.includes(taille)) throw new Error(`Choisissez une taille pour « ${a.nom} »`);
+          if (a.stock !== "" && a.stock != null && !isNaN(+a.stock)) {
+            if (+a.stock < qte) throw new Error(+a.stock > 0 ? `Il ne reste que ${+a.stock} « ${a.nom} » en stock` : `« ${a.nom} » est en rupture de stock`);
+            a.stock = +a.stock - qte; maj[it.articleId] = a;
+          }
+          lignes.push({ articleId: it.articleId, nom: String(a.nom || "").slice(0, 100), taille, qte, prix: +a.prix || 0 });
+        }
+        for (const [id, a] of Object.entries(maj)) { const { id: _, ...body } = a; await store.put("boutique", id, body); }
+        const all = await store.all("commandes");
+        const numero = "CMD-" + String(all.reduce((mx, c) => Math.max(mx, +(String(c.numero || "").replace(/\D/g, "")) || 0), 0) + 1).padStart(4, "0");
+        const now = new Date().toISOString();
+        const cmd = { numero, userId: user.id, nom: clean(b.nom).slice(0, 80) || user.nom || user.username, telephone, role: user.role, lignes, total: lignes.reduce((t, l) => t + l.prix * l.qte, 0), livraison, adresse, note: clean(b.note).slice(0, 500), statut: "Nouvelle", paye: false, modePaiement: "", date: now, updatedAt: now, historique: [{ date: now, statut: "Nouvelle" }] };
+        const id = newId(); await store.put("commandes", id, cmd); return { ...cmd, id };
+      });
+    } catch (e) { return fail(res, 400, e.message || "Commande impossible"); }
+    hit("cmd:" + user.id);
+    const s2 = (await store.get("settings", "club")) || {};
+    notify(await staffIds(), { title: `🛍️ Nouvelle commande ${result.numero}`, body: `${result.nom} · ${result.lignes.map(l => l.qte + "× " + l.nom).join(", ").slice(0, 100)} · ${result.total} ${s2.devise || "FCFA"}`, url: "/#boutique", tag: "cmd-" + result.id });
+    return send(res, 200, { commande: result });
+  }
+  if (m === "POST" && seg[0] === "commandes" && validId(seg[1]) && seg[2] === "annuler" && !staff) {
+    const r = await withLock("boutique", async () => {
+      const c = await store.get("commandes", seg[1]);
+      if (!c || c.userId !== user.id) return "Commande introuvable";
+      if (c.statut !== "Nouvelle" || c.paye) return "Cette commande est déjà en préparation : contactez le club pour l'annuler.";
+      await rendreStock(c);
+      const { id, ...body } = c; const now = new Date().toISOString();
+      Object.assign(body, { statut: "Annulée", stockRendu: true, updatedAt: now, historique: [...(body.historique || []), { date: now, statut: "Annulée", par: "client" }] });
+      await store.put("commandes", seg[1], body); return "";
+    });
+    if (r) return fail(res, 400, r);
+    notify(await staffIds(), { title: "🛍️ Commande annulée par le client", body: user.nom || user.username, url: "/#boutique" });
+    return send(res, 200, { ok: true });
+  }
   if (!staff) return fail(res, 403, "Accès réservé à la direction du club");
 
   // Messagerie : la direction écrit à un joueur / marque comme lu
@@ -857,22 +933,76 @@ async function api(req, res, pathname) {
     if (m === "DELETE") { await store.del("suggestions", seg[1]); return send(res, 200, { ok: true }); }
   }
 
+
+  // Boutique : informations (paiement, retrait) et suivi des commandes
+  if (m === "PUT" && seg[0] === "boutique-infos") {
+    const b = await readBody(req, 2e4);
+    const infos = { ouverte: b.ouverte !== false, paiement: clean(b.paiement).slice(0, 600), retrait: clean(b.retrait).slice(0, 400), livraison: clean(b.livraison).slice(0, 400) };
+    await store.put("settings", "boutique", infos);
+    return send(res, 200, { ok: true, infos });
+  }
+  if (seg[0] === "commandes" && validId(seg[1]) && !seg[2]) {
+    if (m === "PUT") {
+      const b = await readBody(req, 2e4);
+      const STATUTS = ["Nouvelle", "Confirmée", "Prête", "Livrée", "Annulée"];
+      const MODES = ["", "Espèces", "Orange Money", "Moov Money", "Wave", "Virement", "Autre"];
+      if (b.statut !== undefined && !STATUTS.includes(b.statut)) return fail(res, 400, "Statut invalide");
+      if (b.modePaiement !== undefined && !MODES.includes(b.modePaiement)) return fail(res, 400, "Mode de paiement invalide");
+      const r = await withLock("boutique", async () => {
+        const c = await store.get("commandes", seg[1]);
+        if (!c) return null;
+        const { id, ...body } = c; const now = new Date().toISOString(); const avant = { statut: c.statut, paye: !!c.paye };
+        if (b.statut !== undefined) body.statut = b.statut;
+        if (b.paye !== undefined) body.paye = !!b.paye;
+        if (b.modePaiement !== undefined) body.modePaiement = b.modePaiement;
+        if (b.noteStaff !== undefined) body.noteStaff = clean(b.noteStaff).slice(0, 500);
+        if (body.statut === "Annulée" && avant.statut !== "Annulée") { await rendreStock(c); body.stockRendu = true; body.paye = false; }
+        if (avant.statut === "Annulée" && body.statut !== "Annulée") return "Une commande annulée ne peut pas être réactivée : le client doit repasser commande.";
+        // Paiement → recette dans les finances (et retrait si le paiement est annulé)
+        const s = (await store.get("settings", "club")) || {};
+        if (body.paye && !avant.paye && !body.financeId) {
+          const fid = newId();
+          await store.put("finances", fid, { date: now.slice(0, 10), type: "recette", categorie: "Boutique", montant: +body.total || 0, libelle: `Boutique ${body.numero} – ${body.nom}${body.modePaiement ? " (" + body.modePaiement + ")" : ""}`, playerId: "", createdAt: now, updatedAt: now });
+          body.financeId = fid;
+        }
+        if (!body.paye && body.financeId) { await store.del("finances", body.financeId); delete body.financeId; }
+        if (body.statut !== avant.statut || body.paye !== avant.paye) body.historique = [...(body.historique || []), { date: now, statut: body.statut, paye: body.paye, par: user.nom || user.username }].slice(-30);
+        body.updatedAt = now;
+        await store.put("commandes", seg[1], body);
+        return { avant, apres: body, devise: s.devise || "FCFA" };
+      });
+      if (r === null) return fail(res, 404, "Commande introuvable");
+      if (typeof r === "string") return fail(res, 400, r);
+      const { avant, apres } = r;
+      const msg = apres.statut !== avant.statut ? { "Confirmée": "est confirmée ✅", "Prête": apres.livraison === "livraison" ? "est prête, elle part en livraison 🚚" : "est prête : vous pouvez venir la récupérer 🎉", "Livrée": "a été livrée. Merci pour votre soutien 💙", "Annulée": "a été annulée", "Nouvelle": "" }[apres.statut] : (apres.paye && !avant.paye ? "est payée : paiement bien reçu ✅" : "");
+      if (msg) notify([apres.userId], { title: `🛍️ Votre commande ${apres.numero}`, body: `Votre commande ${msg}`, url: "/#boutique", tag: "cmd-" + seg[1] });
+      return send(res, 200, { ok: true, commande: { ...apres, id: seg[1] } });
+    }
+    if (m === "DELETE") {
+      const ok = await withLock("boutique", async () => {
+        const c = await store.get("commandes", seg[1]); if (!c) return false;
+        if (c.statut !== "Annulée" && c.statut !== "Livrée") await rendreStock(c);
+        await store.del("commandes", seg[1]); return true;
+      });
+      return ok ? send(res, 200, { ok: true }) : fail(res, 404, "Commande introuvable");
+    }
+  }
   // Vidéos des joueurs : lien d'envoi direct vers Cloudflare R2
   if (m === "POST" && seg[0] === "videos" && seg[1] === "upload") {
     if (!R2.ok) return fail(res, 503, "Le stockage vidéo n'est pas configuré (variables R2_… sur Render).");
     if (limited("vid:" + user.id, 40, 60 * 60e3)) return fail(res, 429, "Trop d'envois, réessayez dans une heure");
     const b = await readBody(req, 4e3);
-    if (!validId(b.playerId) || !(await store.get("players", b.playerId))) return fail(res, 400, "Joueur introuvable");
+    if (!b.galerie && (!validId(b.playerId) || !(await store.get("players", b.playerId)))) return fail(res, 400, "Joueur introuvable");
     const mime = String(b.mime || "");
     const ext = { "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm", "video/3gpp": "3gp", "video/x-matroska": "mkv" }[mime];
     if (!ext) return fail(res, 400, "Format non pris en charge : utilisez une vidéo MP4 (ou MOV / WebM).");
     if (!(+b.size > 0) || +b.size > VIDEO_MAX) return fail(res, 400, "Vidéo trop lourde : 300 Mo maximum. Raccourcissez-la ou compressez-la.");
-    const key = `joueurs/${b.playerId}/${newId()}.${ext}`;
+    const key = b.galerie ? `galerie/${newId()}.${ext}` : `joueurs/${b.playerId}/${newId()}.${ext}`;
     return send(res, 200, { upload: r2Presign("PUT", key, 3600), url: `${R2.pub}/${key}`, key });
   }
   if (m === "POST" && seg[0] === "videos" && seg[1] === "delete") {
     const b = await readBody(req, 4e3); const key = String(b.key || "");
-    if (!/^joueurs\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\.(mp4|mov|webm|3gp|mkv)$/.test(key)) return fail(res, 400, "Vidéo invalide");
+    if (!/^(joueurs\/[A-Za-z0-9_-]+|galerie)\/[A-Za-z0-9_-]+\.(mp4|mov|webm|3gp|mkv)$/.test(key)) return fail(res, 400, "Vidéo invalide");
     try { await r2Delete(key); } catch (e) { console.error("R2 suppression :", e.message); return fail(res, 502, "Suppression impossible pour le moment, réessayez."); }
     return send(res, 200, { ok: true });
   }
@@ -1035,15 +1165,26 @@ N'invente aucune information (pas de prix, de sponsor ou de joueur non mentionn�
       if (!isObj(b)) return fail(res, 400, "Format invalide");
       const { id, ...data } = b;
       if (data.photo !== undefined && data.photo !== "" && !validId(data.photo)) return fail(res, 400, "Photo invalide");
+      if (seg[1] === "galerie") {
+        if (data.videoKey && !/^galerie\/[A-Za-z0-9_-]+\.(mp4|mov|webm|3gp|mkv)$/.test(String(data.videoKey))) return fail(res, 400, "Vidéo invalide");
+        data.video = data.videoKey && R2.pub ? `${R2.pub}/${data.videoKey}` : "";
+        if (data.youtube && !YT_RE.test(String(data.youtube))) return fail(res, 400, "Lien YouTube invalide");
+        if (!data.photo && !data.videoKey && !data.youtube) return fail(res, 400, "Élément de galerie vide");
+      }
+      if (seg[1] === "boutique") for (const k of SHOP_PHOTOS.slice(1)) { if (data[k] && !validId(data[k])) return fail(res, 400, "Photo invalide"); }
+      if (seg[1] === "boutique") { data.prix = Math.max(0, +data.prix || 0); data.stock = data.stock === "" || data.stock == null || isNaN(+data.stock) ? "" : Math.max(0, Math.floor(+data.stock)); }
       if (seg[1] === "matches") await withLock("matches:" + seg[2], async () => { const cur = await store.get("matches", seg[2]); if (cur && cur.reponses) data.reponses = cur.reponses; else delete data.reponses; await store.put("matches", seg[2], data); });
       else await store.put(seg[1], seg[2], data);
       pushHooks(seg[1], old, { ...data, id: seg[2] }, user).catch(e => console.error("Push :", e.message));
       if (old && old.photo && old.photo !== data.photo) await store.delMedia(old.photo).catch(() => {});
+      if (old && seg[1] === "boutique") for (const k of SHOP_PHOTOS.slice(1)) if (old[k] && !SHOP_PHOTOS.some(j => data[j] === old[k])) await store.delMedia(old[k]).catch(() => {});
       return send(res, 200, { ok: true });
     }
     if (m === "DELETE") {
       await store.del(seg[1], seg[2]);
       if (old && old.photo) await store.delMedia(old.photo).catch(() => {});
+      if (old && seg[1] === "boutique") for (const k of SHOP_PHOTOS.slice(1)) if (old[k]) await store.delMedia(old[k]).catch(() => {});
+      if (old && old.videoKey && R2.ok) await r2Delete(old.videoKey).catch(e => console.error("R2 suppression :", e.message));
       return send(res, 200, { ok: true });
     }
   }
