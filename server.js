@@ -296,8 +296,11 @@ async function stateFor(user) {
     out.suggestions = (await store.all("suggestions")).filter(s => s.userId === user.id).map(s => ({ id: s.id, categorie: s.categorie, texte: s.texte, date: s.date }));
     out.fils = [];
     out.annonces = annonces.filter(a => a.public === true);
-    out.players = out.players.filter(p => p.statut !== "Inactif").map(p => (({ telephone, notes, naissance, cotisation, statut, blessure, retourPrevu, ...rest }) => rest)(p));
-    out.trainings = []; out.decisions = []; out.comptes = []; out.evaluations = [];
+    const PROFIL = ["nationalite", "taille", "poids", "piedFort", "postesSec", "bio", "bioEn", "pointsForts", "parcours", "videos", "videosR2"];
+    out.players = out.players.filter(p => p.statut !== "Inactif").map(p => { const r = (({ telephone, notes, naissance, cotisation, statut, blessure, retourPrevu, ...rest }) => rest)(p); if (p.profilPublic) r.age = ageOf(p.naissance); else PROFIL.forEach(k => delete r[k]); return r; });
+    const pubEval = new Set(out.players.filter(p => p.profilPublic && p.evalPublique).map(p => p.id)), lastEv = {};
+    (await store.all("evaluations")).filter(e => pubEval.has(e.playerId)).forEach(e => { if (!lastEv[e.playerId] || String(e.date) > String(lastEv[e.playerId].date)) lastEv[e.playerId] = { id: e.id, playerId: e.playerId, date: e.date, notes: e.notes }; });
+    out.trainings = []; out.decisions = []; out.comptes = []; out.evaluations = Object.values(lastEv);
     return out;
   }
   out.annonces = annonces;
@@ -589,7 +592,8 @@ async function talentsPage(req, res, id) {
   <div class="info">${info.map(([k, v]) => `<div><span>${escHtml(k)}</span><b>${escHtml(v)}</b></div>`).join("")}</div>
   <div class="stats"><div><b>${st.matchs}</b><span>Matchs</span></div>${st.minutes ? `<div><b>${st.minutes}'</b><span>Minutes</span></div>` : ""}<div><b>${st.buts}</b><span>Buts</span></div><div><b>${st.passes}</b><span>Passes déc.</span></div>${st.titulaire ? `<div><b>${st.titulaire}</b><span>Titularisations</span></div>` : ""}<div><b>${st.jaunes}/${st.rouges}</b><span>🟨 / 🟥</span></div></div>
   <div class="btns"><button class="btn" onclick="if(navigator.share){navigator.share({title:document.title,url:location.href}).catch(()=>{})}else{navigator.clipboard.writeText(location.href);this.textContent='Lien copié ✓'}">📤 Partager ce profil</button></div></div></div>
-  ${p.bio ? `<section><h2>Présentation</h2><p style="white-space:pre-line;margin:0">${escHtml(p.bio)}</p></section>` : ""}
+  ${p.bio || p.pointsForts ? `<section><h2>Présentation</h2>${p.bio ? `<p style="white-space:pre-line;margin:0">${escHtml(p.bio)}</p>` : ""}${p.pointsForts ? `<div class="chips" style="margin-top:10px">${String(p.pointsForts).split(",").map(x => x.trim()).filter(Boolean).slice(0, 6).map(x => `<span class="chip">✓ ${escHtml(x)}</span>`).join("")}</div>` : ""}</section>` : ""}
+  ${p.bioEn ? `<section><h2>Profile 🇬🇧</h2><p style="white-space:pre-line;margin:0">${escHtml(p.bioEn)}</p></section>` : ""}
   ${ev ? `<section><h2>Évaluation du staff <small class="muted" style="font-size:13px;font-weight:400">(${escHtml(ev.date)})</small></h2>${EVAL_CRIT.filter(([k]) => ev.notes && ev.notes[k]).map(([k, l]) => `<div class="bar"><span>${l}</span><i><em style="width:${Math.max(0, Math.min(10, +ev.notes[k])) * 10}%"></em></i><b>${+ev.notes[k]}</b></div>`).join("")}</section>` : ""}
   ${vids.length ? `<section><h2>Vidéos</h2><div class="vgrid">${vids.map(v => `<div>${v}</div>`).join("")}</div></section>` : ""}
   ${p.parcours ? `<section><h2>Parcours</h2><p style="white-space:pre-line;margin:0">${escHtml(p.parcours)}</p></section>` : ""}
@@ -930,6 +934,41 @@ ${un ? "" : `La séance contient 4 à 6 exercices dans l'ordre : un échauffemen
     const exs = (Array.isArray(out.exercices) ? out.exercices : []).slice(0, 8).map(cleanEx).filter(Boolean);
     if (!exs.length) return fail(res, 502, "L'IA n'a pas proposé de séance, réessayez.");
     return send(res, 200, { objectif: String(out.objectif || "").slice(0, 300), materiel: String(out.materiel || "").slice(0, 300), exercices: exs });
+  }
+
+  // IA : rédaction automatique de la fiche « talent » d'un joueur (FR + EN)
+  if (m === "POST" && seg[0] === "ia" && seg[1] === "fiche") {
+    if (!AI_KEY) return fail(res, 503, "L'IA n'est pas encore activée : ajoutez la variable GEMINI_API_KEY (gratuite) ou ANTHROPIC_API_KEY sur Render.");
+    if (limited("ia:" + user.id, 40, 60 * 60e3)) return fail(res, 429, "Limite d'utilisation de l'IA atteinte pour l'heure, réessayez plus tard");
+    const b = await readBody(req, 2e4);
+    const saved = validId(b.playerId) ? await store.get("players", b.playerId) : null;
+    const p = { ...(saved || {}), ...(b.joueur && typeof b.joueur === "object" ? b.joueur : {}) };
+    if (!p.prenom && !p.nom) return fail(res, 400, "Indiquez au moins le nom du joueur");
+    const s = (await store.get("settings", "club")) || {};
+    const t = v => String(v ?? "").replace(/[\r\n]+/g, " ").slice(0, 300);
+    const st = saved ? playerStats(saved.id, await store.all("matches")) : null;
+    const evs = saved ? (await store.all("evaluations")).filter(e => e.playerId === saved.id).sort((x, y) => String(x.date).localeCompare(String(y.date))) : [];
+    const evTxt = evs.slice(-3).map(e => `${t(e.date)} : ${EVAL_CRIT.map(([k, l]) => `${l} ${(e.notes || {})[k] || "?"}/10`).join(", ")}${e.commentaire ? ` — commentaire du coach : « ${t(e.commentaire)} »` : ""}`).join("\n");
+    hit("ia:" + user.id);
+    const prompt = `Tu es le responsable du recrutement du club de football ${t(s.nom || "AFM")} (Afrique Football Management), club de formation de jeunes joueurs fondé en 2021 à Bamako, Mali.
+Rédige la PRÉSENTATION de ce joueur pour sa fiche publique destinée aux recruteurs, agents et clubs (au Mali, en Afrique et en Europe).
+Données (n'utilise QUE ces données, n'invente rien : ni titre, ni sélection nationale, ni club, ni chiffre) :
+- Nom : ${t(p.prenom)} ${t(p.nom)}
+- Poste : ${t(p.poste) || "non précisé"}${p.postesSec ? ` ; autres postes : ${t(p.postesSec)}` : ""}
+- Âge : ${ageOf(p.naissance) || "non précisé"} ans ; nationalité : ${t(p.nationalite) || "non précisée"}
+- Taille : ${t(p.taille) || "?"} cm ; poids : ${t(p.poids) || "?"} kg ; pied fort : ${t(p.piedFort) || "non précisé"}
+${st ? `- Statistiques de la saison au club : ${st.matchs} matchs, ${st.titulaire} titularisations, ${st.minutes} minutes, ${st.buts} buts, ${st.passes} passes décisives, ${st.jaunes} cartons jaunes, ${st.rouges} rouges` : ""}
+${evTxt ? `- Évaluations du staff (notes sur 10) :\n${evTxt}` : ""}
+${p.notesIA ? `- Précisions du coach : ${t(p.notesIA)}` : ""}
+${p.bio ? `- Ancienne présentation à améliorer : ${t(p.bio)}` : ""}
+Style : professionnel, positif mais crédible, phrases courtes, 70 à 120 mots, à la 3e personne. Mets en avant le profil, les qualités et la marge de progression. Pas d'emojis, pas de superlatifs exagérés. Ne mentionne pas les cartons.
+Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour, de la forme :
+{"bio":"présentation en français","bioEn":"the same presentation in natural English","pointsForts":"3 à 5 points forts séparés par des virgules"}`;
+    const txt = await askClaude(prompt, 1500, 60000);
+    const mj = txt.match(/\{[\s\S]*\}/); let d;
+    try { d = JSON.parse(mj ? mj[0] : txt); } catch (e) { return fail(res, 502, "Réponse de l'IA illisible, réessayez"); }
+    const c = (v, n) => String(v || "").replace(/\s+\n/g, "\n").trim().slice(0, n);
+    return send(res, 200, { bio: c(d.bio, 1500), bioEn: c(d.bioEn, 1500), pointsForts: c(d.pointsForts, 300) });
   }
 
   // IA : textes d'une affiche de match
