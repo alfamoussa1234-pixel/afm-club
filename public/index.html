@@ -217,6 +217,10 @@ main{padding:22px 32px 60px;min-width:0}
 .lightbox{position:fixed;inset:0;background:rgba(5,5,25,.92);z-index:70;display:none;flex-direction:column;align-items:center;justify-content:center;padding:16px}
 .lightbox.open{display:flex}
 .lightbox img{max-width:100%;max-height:78vh;border-radius:8px}
+.lightbox video,.lightbox iframe{width:min(960px,100%);max-height:78vh;aspect-ratio:16/9;border:0;border-radius:8px;background:#000}
+.gal .gi .play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:46px;height:46px;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;display:grid;place-items:center;font-size:18px;padding-left:3px;pointer-events:none}
+.cart-bar{position:sticky;bottom:12px;margin-top:16px;background:var(--pri);color:#fff;border-radius:14px;padding:14px 18px;display:flex;justify-content:space-between;gap:10px;cursor:pointer;box-shadow:0 8px 24px rgba(20,20,80,.35);z-index:5}
+.shop-card .bd{gap:6px}
 .lightbox .cap{color:#fff;margin-top:12px;text-align:center;max-width:700px}
 .lightbox .nav-l,.lightbox .nav-r,.lightbox .cls{position:absolute;background:rgba(255,255,255,.12);border:0;color:#fff;width:44px;height:44px;border-radius:50%;cursor:pointer;font-size:22px}
 .lightbox .nav-l{left:12px;top:50%}.lightbox .nav-r{right:12px;top:50%}.lightbox .cls{right:12px;top:12px}
@@ -422,7 +426,7 @@ main{padding:22px 32px 60px;min-width:0}
   .side{position:fixed;bottom:0;top:auto;left:0;right:0;height:auto;flex-direction:row;padding:5px 4px;z-index:40;border-right:0;border-top:3px solid var(--gold)}
   .brand,.side .foot,.nav .sep{display:none}
   .nav{flex-direction:row;width:100%;overflow-x:auto;gap:2px;scrollbar-width:none}
-  .nav a{flex-direction:column;gap:2px;font-size:10.5px;padding:6px 8px;flex:1 0 auto;min-width:64px;text-align:center;align-items:center}
+  .nav a{flex-direction:column;gap:2px;font-size:10.5px;padding:6px 2px;flex:1 0 auto;min-width:48px;text-align:center;align-items:center}
   .nav a span{white-space:nowrap}
   .nav .badge{position:absolute;top:0;right:6px;font-size:9.5px;padding:0 5px}
   main{padding:calc(12px + env(safe-area-inset-top)) 14px calc(96px + env(safe-area-inset-bottom))}
@@ -527,7 +531,7 @@ main{padding:22px 32px 60px;min-width:0}
 <div class="toast" id="toast"></div>
 <div class="anv" id="animView"><div class="anv-bar"><b id="anTitle">Animation</b><button class="btn ghost-w sm" id="anPlay" onclick="animToggle()">⏸ Pause</button><button class="btn ghost-w sm" onclick="animRestart()">↺ Rejouer</button><select class="input" id="anSpeed" onchange="if(AN)AN.speed=+this.value" title="Vitesse"><option value="0.5">Lent ×0,5</option><option value="0.75">×0,75</option><option value="1" selected>Normal</option><option value="1.5">Rapide ×1,5</option></select><button class="btn gold sm" id="anRec" onclick="animRecord()">⬇ Créer la vidéo</button><button class="btn ghost-w sm" onclick="animClose()">✕</button></div><div class="anv-stage"><canvas id="anCv"></canvas></div><div class="anv-note" id="anNote">Les joueurs et le ballon se déplacent étape par étape, comme sur le terrain.</div></div>
 <div class="sv" id="seanceView"><div class="sv-bar"><img src="logo.png" alt=""><b>Fiche de séance</b><span id="svPos"></span><button class="btn ghost-w sm" onclick="svStep(-1)">‹ Précédent</button><button class="btn gold sm" onclick="svStep(1)">Suivant ›</button><button class="btn ghost-w sm" onclick="window.print()">🖨 Imprimer / PDF</button><button class="btn ghost-w sm" onclick="closeSeanceView()">✕</button></div><div class="sv-stage" id="svStage"></div><div id="svPrint"></div></div>
-<div class="lightbox" id="lb" onclick="if(event.target.id==='lb')closeLb()"><button class="cls" onclick="closeLb()">×</button><button class="nav-l" onclick="lbStep(-1)">‹</button><img id="lbImg" alt=""><div class="cap" id="lbCap"></div><button class="nav-r" onclick="lbStep(1)">›</button></div>
+<div class="lightbox" id="lb" onclick="if(event.target.id==='lb')closeLb()"><button class="cls" onclick="closeLb()">×</button><button class="nav-l" onclick="lbStep(-1)">‹</button><img id="lbImg" alt=""><div id="lbVid" style="display:none;width:min(960px,100%)"></div><div class="cap" id="lbCap"></div><button class="nav-r" onclick="lbStep(1)">›</button></div>
 
 <script>
 /* ================= Utilitaires ================= */
@@ -544,6 +548,7 @@ const age = d => { if (!d) return ""; const b = new Date(d), n = new Date(); let
 const toast = m => { const t = $("#toast"); t.textContent = m; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2400); };
 
 const I = {
+  bag:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 8h14l-1.2 12.2a1 1 0 0 1-1 .8H7.2a1 1 0 0 1-1-.8z"/><path d="M9 10V6a3 3 0 0 1 6 0v4"/></svg>',
   dash:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
   users:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-7 7-7s7 3 7 7"/><path d="M16 4a4 4 0 0 1 0 8M22 21c0-3-1.7-5.4-4-6.4"/></svg>',
   ball:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="m12 7 4 3-1.5 4.5h-5L8 10z"/><path d="M12 3v4M16 10l4.5-1.5M14.5 14.5l2.5 4M9.5 14.5 7 18.5M8 10 3.5 8.5"/></svg>',
@@ -573,8 +578,8 @@ const I = {
 
 /* ================= État & stockage (API du serveur) ================= */
 const LIB_COLS = ["histoire", "trophees", "membres", "galerie"];
-const COLS = ["players", "matches", "trainings", "finances", "annonces", "decisions", ...LIB_COLS];
-const S = { evaluations: [], videosDisponible: false, players: [], matches: [], trainings: [], finances: [], annonces: [], decisions: [], histoire: [], trophees: [], membres: [], galerie: [], comptes: [], users: [], fansCount: 0, fils: [], suggestions: [], iaDisponible: false,
+const COLS = ["players", "matches", "trainings", "finances", "annonces", "decisions", "boutique", ...LIB_COLS];
+const S = { boutique: [], commandes: [], boutiqueInfos: {}, evaluations: [], videosDisponible: false, players: [], matches: [], trainings: [], finances: [], annonces: [], decisions: [], histoire: [], trophees: [], membres: [], galerie: [], comptes: [], users: [], fansCount: 0, fils: [], suggestions: [], iaDisponible: false,
   settings: { nom: "AFM", saison: "2026-2027", stade: "", devise: "FCFA", cotisation: 0 } };
 let ME = null, MODE = "loading", canWrite = true, LOADED = false;
 let IS_ADMIN = false, IS_STAFF = false, MY_ID = null, PREVIEW = null, PREVIEW_COMPTE = { id: "apercu", playerId: "", demandes: [] };
@@ -625,6 +630,7 @@ function applyState(d) {
   if (!IS_STAFF) PREVIEW = null;
   COLS.forEach(c => S[c] = d[c] || []);
   S.comptes = d.comptes || []; S.users = d.users || []; S.fansCount = d.fansCount || 0; S.presentation = d.presentation || {}; S.fils = d.fils || []; S.suggestions = d.suggestions || []; S.iaDisponible = !!d.iaDisponible; S.stockage = d.stockage || ""; S.evaluations = d.evaluations || []; S.videosDisponible = !!d.videosDisponible;
+  S.commandes = d.commandes || []; S.boutiqueInfos = d.boutiqueInfos || {};
   if (d.settings) S.settings = { ...S.settings, ...d.settings };
   LOADED = true;
 }
@@ -790,6 +796,7 @@ const ADMIN_ROUTES = [
   { id: "joueurs", label: "Joueurs", icon: "users", fn: vPlayers },
   { id: "matchs", label: "Matchs", icon: "ball", fn: vMatches },
   { id: "entrainements", label: "Activités", short: "Activités", icon: "cone", fn: vTrainings },
+  { id: "boutique", label: "Boutique", icon: "bag", fn: vBoutique, badge: () => newOrders() },
   { id: "bibliotheque", label: "Bibliothèque", short: "Club", icon: "book", fn: vLibrary },
   { id: "finances", label: "Finances", icon: "cash", fn: vFinances, adminOnly: true },
   { id: "parametres", label: "Paramètres", short: "Réglages", icon: "gear", fn: vSettings, adminOnly: true },
@@ -800,13 +807,15 @@ const PLAYER_ROUTES = [
   { id: "absences", label: "Mes absences", short: "Absences", icon: "inbox", fn: vPAbsences },
   { id: "messages", label: "Messagerie", short: "Messages", icon: "chat", fn: vMessages, badge: () => PREVIEW ? 0 : unreadJoueur() },
   { id: "calendrier", label: "Calendrier", icon: "cal", fn: vPCalendar },
+  { id: "boutique", label: "Boutique", icon: "bag", fn: vBoutique },
   { id: "bibliotheque", label: "Bibliothèque", short: "Club", icon: "book", fn: vLibrary },
 ];
 const FAN_ROUTES = [
   { id: "accueil", label: "Accueil", icon: "home", fn: vFHome },
-  { id: "annonces", label: "Actualités", icon: "mega", fn: vAnnonces },
+  { id: "annonces", label: "Actualités", short: "Actus", icon: "mega", fn: vAnnonces },
   { id: "calendrier", label: "Matchs", icon: "ball", fn: vPCalendar },
   { id: "effectif", label: "Effectif", icon: "users", fn: vFEffectif },
+  { id: "boutique", label: "Boutique", icon: "bag", fn: vBoutique },
   { id: "idees", label: "Boîte à idées", short: "Idées", icon: "bulb", fn: vIdeesFan },
   { id: "bibliotheque", label: "Le club", short: "Club", icon: "book", fn: vLibrary },
 ];
@@ -861,6 +870,7 @@ function notifItems() {
   if (isAdminView()) {
     allDemandes().filter(d => statusOf(d.id) === "En attente").forEach(d => items.push({ ts: d.createdAt || "", ic: "inbox", cls: "t-gold", title: `${pName(d.playerId)} : absence déclarée`, sub: `${reqEvent(d)} · ${reqWhen(d)}`, href: "#demandes" }));
     unreadStaff().forEach(f => { const m = lastMsg(f); items.push({ ts: m.date, ic: "chat", cls: "t-blue", title: `Message de ${filName(f)}`, sub: m.texte.slice(0, 80), href: "#messages", go: f.id }); });
+    S.commandes.filter(c => c.statut === "Nouvelle").forEach(c => items.push({ ts: c.date || "", ic: "bag", cls: "t-gold", title: `Nouvelle commande ${c.numero} : ${c.nom}`, sub: `${(c.lignes || []).map(l => l.qte + "× " + l.nom).join(", ").slice(0, 80)} · ${money(c.total)}`, href: "#boutique" }));
     S.suggestions.filter(s => s.statut === "Nouvelle").forEach(s => items.push({ ts: s.date || "", ic: "bulb", cls: "t-gold", title: `Nouvelle idée de ${s.nom || "un supporter"}`, sub: `${s.categorie} · ${s.texte.slice(0, 70)}`, href: "#idees" }));
   } else if (VIEW() === "fan") {
   } else {
@@ -1030,6 +1040,10 @@ function submitAbsence(f) {
 function cancelReq(id) { const c = myCompte(); saveCompte({ ...c, demandes: (c.demandes || []).filter(d => d.id !== id) }); toast("Demande annulée"); }
 
 /* ================= Tableau de bord (admin) ================= */
+/* Montants masqués sur le tableau de bord (réglage mémorisé sur l'appareil) */
+const moneyHidden = () => lsGet("afm_hide_money", "1") === "1";
+const mmask = n => moneyHidden() ? `•••• ${esc(S.settings.devise || "FCFA")}` : money(n);
+const eyeBtn = () => `<button class="icon-btn" style="width:30px;height:30px" title="${moneyHidden() ? "Afficher les montants" : "Masquer les montants"}" onclick="event.stopPropagation();lsSet('afm_hide_money',moneyHidden()?'0':'1');render()">${moneyHidden() ? "🙈" : I.eye}</button>`;
 function vDash() {
   const b = bilan(), c = caisse(), act = S.players.filter(p => p.statut === "Actif").length;
   const inj = S.players.filter(p => p.statut === "Blessé" || p.statut === "Suspendu");
@@ -1048,7 +1062,7 @@ function vDash() {
     <div class="card kpi accent"><div class="lab">Effectif</div><div class="val">${S.players.length}</div><div class="sub">${act} actifs · ${inj.length} indisponible(s)</div></div>
     <div class="card kpi"><div class="lab">Bilan</div><div class="val">${b.V}<span class="muted" style="font-size:22px"> V </span>${b.N}<span class="muted" style="font-size:22px"> N </span>${b.D}<span class="muted" style="font-size:22px"> D</span></div><div class="sub">${b.J} match(s) joué(s) · ${b.pts} pts</div></div>
     <div class="card kpi"><div class="lab">Buts</div><div class="val">${b.BP} <span class="muted" style="font-size:22px">/ ${b.BC}</span></div><div class="sub">marqués / encaissés · diff. ${b.BP - b.BC >= 0 ? "+" : ""}${b.BP - b.BC}</div></div>
-    ${IS_ADMIN ? `<div class="card kpi"><div class="lab">Caisse</div><div class="val" style="font-size:30px;color:${c.solde < 0 ? "var(--red)" : "inherit"}">${money(c.solde)}</div><div class="sub">${money(c.rec)} entrées · ${money(c.dep)} sorties</div></div>` : `<div class="card kpi"><div class="lab">Supporters</div><div class="val">${S.fansCount}</div><div class="sub">fans inscrits dans l'espace fans</div></div>`}
+    ${IS_ADMIN ? `<div class="card kpi"><div class="lab" style="display:flex;justify-content:space-between;align-items:center">Caisse ${eyeBtn()}</div><div class="val" style="font-size:30px;color:${c.solde < 0 && !moneyHidden() ? "var(--red)" : "inherit"}">${mmask(c.solde)}</div><div class="sub">${mmask(c.rec)} entrées · ${mmask(c.dep)} sorties</div></div>` : `<div class="card kpi"><div class="lab">Supporters</div><div class="val">${S.fansCount}</div><div class="sub">fans inscrits dans l'espace fans</div></div>`}
   </div>
   <div class="grid two" style="margin-top:16px">
     <div class="card next"><h3>Prochain match ${absNext.length ? `<span class="tag t-gold">${absNext.length} absent(s) signalé(s)</span>` : ""}</h3>
@@ -1235,6 +1249,206 @@ function openFanPlayer(id) {
   ${(p.videosR2 || []).length || links.length ? `<h3 style="font-size:18px;margin:16px 0 6px">Vidéos</h3>${(p.videosR2 || []).map(v => `<video src="${esc(v.url)}" controls preload="metadata" playsinline style="width:100%;border-radius:10px;background:#000;aspect-ratio:16/9;margin-bottom:8px"></video>`).join("")}${links.map(u => yt(u) ? `<div style="position:relative;aspect-ratio:16/9;margin-bottom:8px"><iframe src="https://www.youtube-nocookie.com/embed/${yt(u)}" style="position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:10px" allowfullscreen loading="lazy"></iframe></div>` : `<p><a href="${esc(u)}" target="_blank" rel="noopener">▶ Voir la vidéo</a></p>`).join("")}` : ""}
   </div><footer>${p.profilPublic ? `<button class="btn ghost" onclick="window.open('/joueurs/${p.id}','_blank')">🌍 Fiche recruteur</button>` : ""}<button class="btn" onclick="closeModal()">Fermer</button></footer>`;
   $("#ov").classList.add("open");
+}
+
+/* ================= Boutique du club ================= */
+const SHOP_CATS = ["Maillots", "Survêtements", "Accessoires", "Équipement", "Supporters", "Autre"];
+const CMD_STATUTS = ["Nouvelle", "Confirmée", "Prête", "Livrée", "Annulée"];
+const CMD_CLS = { "Nouvelle": "t-gold", "Confirmée": "t-blue", "Prête": "t-pri", "Livrée": "t-green", "Annulée": "t-grey" };
+const PAY_MODES = ["Espèces", "Orange Money", "Moov Money", "Wave", "Virement", "Autre"];
+const hasStock = a => a.stock === "" || a.stock == null || isNaN(+a.stock) ? true : +a.stock > 0;
+const cartKey = () => "afm_cart_" + (MY_ID || "x");
+let CART = null;
+const cart = () => { if (!CART) { try { CART = JSON.parse(lsGet(cartKey(), "[]")) || []; } catch (e) { CART = []; } } CART = CART.filter(l => S.boutique.some(a => a.id === l.articleId && a.actif !== false)); return CART; };
+const saveCart = () => { lsSet(cartKey(), JSON.stringify(CART || [])); };
+const cartTotal = () => cart().reduce((t, l) => { const a = S.boutique.find(x => x.id === l.articleId); return t + (a ? (+a.prix || 0) * l.qte : 0); }, 0);
+const cartCount = () => cart().reduce((t, l) => t + l.qte, 0);
+const newOrders = () => S.commandes.filter(c => c.statut === "Nouvelle").length;
+const shopPhotos = a => ["photo", "photo2", "photo3", "photo4"].map(k => a[k]).filter(Boolean);
+const shopImg = a => !a.photo && shopPhotos(a).length ? `<img src="/media/${esc(shopPhotos(a)[0])}" alt="" loading="lazy">` : a.photo ? `<img src="/media/${esc(a.photo)}" alt="" loading="lazy">` : `<span style="font-size:46px">🛍️</span>`;
+UI.shopTab = UI.shopTab || "commandes"; UI.shopCat = UI.shopCat || "Tout"; UI.cmdFilter = UI.cmdFilter || "atraiter";
+
+function shopCatalog(admin) {
+  const all = S.boutique.filter(a => admin || a.actif !== false).sort((a, b) => SHOP_CATS.indexOf(a.categorie) - SHOP_CATS.indexOf(b.categorie) || String(a.nom).localeCompare(String(b.nom)));
+  const cats = ["Tout", ...SHOP_CATS.filter(c => all.some(a => a.categorie === c))];
+  const list = UI.shopCat === "Tout" ? all : all.filter(a => a.categorie === UI.shopCat);
+  if (!all.length) return `<div class="card">${empty(admin ? "Aucun article. Ajoutez vos maillots, écharpes, casquettes… avec le bouton « Nouvel article »." : "La boutique arrive bientôt : revenez vite !", "bag")}</div>`;
+  return (cats.length > 2 ? `<div class="toolbar"><div class="seg">${cats.map(c => `<button class="${UI.shopCat === c ? "on" : ""}" onclick="UI.shopCat='${c}';render()">${c}</button>`).join("")}</div></div>` : "") +
+    `<div class="lib-grid">${list.map(a => `<div class="lcardx shop-card" onclick="openArticle('${a.id}')" style="cursor:pointer"><div class="ph" style="position:relative">${shopImg(a)}${shopPhotos(a).length > 1 ? `<span style="position:absolute;right:8px;bottom:8px;background:rgba(0,0,0,.6);color:#fff;border-radius:20px;padding:2px 8px;font-size:12px">📷 ${shopPhotos(a).length}</span>` : ""}</div><div class="bd"><b>${esc(a.nom)}</b><span style="font-size:18px;font-weight:800;color:var(--pri)">${money(a.prix)}</span>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">${a.actif === false ? `<span class="tag t-grey">Masqué</span>` : ""}${!hasStock(a) ? `<span class="tag t-red">Rupture de stock</span>` : a.stock !== "" && a.stock != null && +a.stock <= 5 ? `<span class="tag t-gold">Plus que ${+a.stock}</span>` : ""}${a.tailles ? `<span class="tag t-pri">${esc(a.tailles)}</span>` : ""}</div></div>
+      ${admin ? `<div style="display:flex;gap:6px;padding:0 12px 12px" onclick="event.stopPropagation()"><button class="btn ghost sm" onclick="openForm('boutique','${a.id}')">${I.edit.replace("<svg", '<svg width="14" height="14"')} Modifier</button><button class="icon-btn" title="Supprimer" onclick="askDelete('boutique','${a.id}')">${I.trash}</button></div>` : ""}</div>`).join("")}</div>`;
+}
+function openArticle(id) {
+  const a = S.boutique.find(x => x.id === id); if (!a) return;
+  const tailles = String(a.tailles || "").split(",").map(x => x.trim()).filter(Boolean);
+  const ok = hasStock(a) && a.actif !== false && S.boutiqueInfos.ouverte !== false;
+  $("#modal").innerHTML = `<header><h2>${esc(a.nom)}</h2><button class="icon-btn" onclick="closeModal()">${I.x}</button></header><div class="body" style="display:block">
+    ${(() => { const ph = shopPhotos(a); if (!ph.length) return ""; return `<img id="artImg" src="/media/${esc(ph[0])}" alt="" style="width:100%;height:340px;object-fit:contain;border-radius:12px;background:#f3f4f8;cursor:zoom-in" onclick="openLb(${esc(JSON.stringify(ph.map(p => ({ photo: p, legende: a.nom }))))},Math.max(0,[...document.querySelectorAll('#artTh img')].findIndex(i=>i.classList.contains('on'))))">${ph.length > 1 ? `<div id="artTh" style="display:flex;gap:8px;margin-top:8px;overflow-x:auto">${ph.map((p, i) => `<img src="/media/${esc(p)}" alt="" class="${i ? "" : "on"}" style="width:64px;height:64px;object-fit:cover;border-radius:8px;cursor:pointer;flex:none;border:2px solid ${i ? "transparent" : "var(--gold)"}" onclick="document.querySelectorAll('#artTh img').forEach(x=>{x.classList.remove('on');x.style.borderColor='transparent'});this.classList.add('on');this.style.borderColor='var(--gold)';$('#artImg').src=this.src">`).join("")}</div>` : ""}`; })()}
+    <div style="display:flex;justify-content:space-between;align-items:center;margin:12px 0 6px;gap:10px;flex-wrap:wrap"><b style="font-size:24px;color:var(--pri)">${money(a.prix)}</b><span class="tag t-pri">${esc(a.categorie || "")}</span></div>
+    ${a.description ? `<p style="white-space:pre-line;margin:6px 0 12px">${esc(a.description)}</p>` : ""}
+    ${ok ? `${tailles.length ? `<div class="flabel" style="margin:8px 0 6px">Taille</div><div class="seg" id="artT">${tailles.map((t, i) => `<button type="button" class="${i === 0 ? "on" : ""}" onclick="document.querySelectorAll('#artT button').forEach(b=>b.classList.remove('on'));this.classList.add('on')">${esc(t)}</button>`).join("")}</div>` : ""}
+      <div class="flabel" style="margin:12px 0 6px">Quantité</div><div style="display:flex;align-items:center;gap:10px"><button type="button" class="btn ghost sm" onclick="const q=$('#artQ');q.value=Math.max(1,+q.value-1)">−</button><input id="artQ" class="input" type="number" min="1" max="50" value="1" style="width:80px;text-align:center"><button type="button" class="btn ghost sm" onclick="const q=$('#artQ');q.value=Math.min(50,+q.value+1)">+</button></div>`
+      : `<p class="banner" style="margin-top:10px">${S.boutiqueInfos.ouverte === false ? "La boutique est fermée pour le moment." : "Cet article n'est pas disponible pour le moment."}</p>`}
+  </div><footer><button class="btn ghost" onclick="closeModal()">Fermer</button>${ok ? `<button class="btn gold" onclick="addToCart('${a.id}')">🛒 Ajouter au panier</button>` : ""}</footer>`;
+  $("#ov").classList.add("open");
+}
+function addToCart(id) {
+  const a = S.boutique.find(x => x.id === id); if (!a) return;
+  const tEl = document.querySelector("#artT button.on"); const taille = tEl ? tEl.textContent : "";
+  const qte = Math.max(1, Math.min(50, +($("#artQ") || {}).value || 1));
+  const c = cart(); const l = c.find(x => x.articleId === id && x.taille === taille);
+  if (l) l.qte = Math.min(50, l.qte + qte); else c.push({ articleId: id, taille, qte });
+  saveCart(); closeModal(); toast(`Ajouté au panier : ${qte} × ${a.nom}${taille ? " (" + taille + ")" : ""}`); render();
+}
+function cartSet(i, q) { const c = cart(); if (!c[i]) return; if (q <= 0) c.splice(i, 1); else c[i].qte = Math.min(50, q); saveCart(); openCart(); render(); }
+function openCart() {
+  const c = cart(); const inf = S.boutiqueInfos || {};
+  if (!c.length) { closeModal(); toast("Votre panier est vide"); return; }
+  const me = ME || {};
+  $("#modal").innerHTML = `<form onsubmit="event.preventDefault();passerCommande(this)"><header><h2>🛒 Mon panier</h2><button type="button" class="icon-btn" onclick="closeModal()">${I.x}</button></header><div class="body" style="display:block">
+    <div class="list">${c.map((l, i) => { const a = S.boutique.find(x => x.id === l.articleId) || {}; return `<div class="li" style="gap:10px"><div style="width:52px;height:52px;border-radius:8px;overflow:hidden;flex:none;background:#eef;display:grid;place-items:center">${shopPhotos(a).length ? `<img src="/media/${esc(shopPhotos(a)[0])}" style="width:100%;height:100%;object-fit:cover" alt="">` : "🛍️"}</div><div style="flex:1"><b>${esc(a.nom)}</b>${l.taille ? ` <span class="tag t-pri">${esc(l.taille)}</span>` : ""}<br><small class="muted">${money(a.prix)} l'unité</small></div><div style="display:flex;align-items:center;gap:4px"><button type="button" class="btn ghost sm" onclick="cartSet(${i},${l.qte - 1})">−</button><b style="min-width:22px;text-align:center">${l.qte}</b><button type="button" class="btn ghost sm" onclick="cartSet(${i},${l.qte + 1})">+</button></div></div>`; }).join("")}</div>
+    <div style="display:flex;justify-content:space-between;font-size:18px;margin:12px 0"><b>Total</b><b style="color:var(--pri)">${money(cartTotal())}</b></div>
+    <div class="grid" style="grid-template-columns:1fr 1fr;gap:10px">
+      ${field("Votre nom *", inp("nom", me.nom || "", "text", 'required maxlength="80"'))}${field("Téléphone *", inp("telephone", me.telephone || "", "tel", 'required placeholder="Ex. 76 12 34 56"'))}
+      ${field("Réception", `<select class="input" name="livraison" onchange="$('#cmdAdr').style.display=this.value==='livraison'?'':'none'"><option value="retrait">Je récupère au club</option><option value="livraison">Livraison</option></select>`, true)}
+      <div class="full" id="cmdAdr" style="display:none">${field("Adresse de livraison", inp("adresse", "", "text", 'maxlength="200" placeholder="Quartier, rue, repère…"'), true)}</div>
+      ${field("Message pour le club (facultatif)", inp("note", "", "text", 'maxlength="300"'), true)}
+    </div>
+    ${inf.paiement || inf.retrait ? `<div class="card" style="margin-top:10px;padding:10px 12px;background:var(--gold-l,#fff8e1)"><b>💳 Paiement</b><p style="white-space:pre-line;margin:4px 0 0;font-size:14px">${esc(inf.paiement || "")}${inf.retrait ? "\n📍 " + esc(inf.retrait) : ""}</p></div>` : `<p class="muted" style="font-size:13px">Le club vous contactera pour le paiement (espèces, Orange Money…) et la remise de votre commande.</p>`}
+  </div><footer><button type="button" class="btn ghost" onclick="closeModal()">Continuer mes achats</button><button class="btn gold" id="cmdBtn">✅ Commander</button></footer></form>`;
+  $("#ov").classList.add("open");
+}
+async function passerCommande(f) {
+  if (PREVIEW) { toast("Aperçu : la commande n'est pas envoyée"); return; }
+  const d = Object.fromEntries(new FormData(f).entries()); const b = $("#cmdBtn"); b.disabled = true; b.textContent = "Envoi…";
+  try {
+    const r = await api("POST", "commandes", { ...d, items: cart().map(l => ({ articleId: l.articleId, taille: l.taille, qte: l.qte })) });
+    S.commandes.push(r.commande); CART = []; saveCart(); bumpVersion();
+    const inf = S.boutiqueInfos || {};
+    $("#modal").innerHTML = `<header><h2>🎉 Commande envoyée</h2><button class="icon-btn" onclick="closeModal()">${I.x}</button></header><div class="body" style="display:block;text-align:center">
+      <p style="font-size:18px;margin:6px 0">Merci ! Votre commande <b>${esc(r.commande.numero)}</b> de <b>${money(r.commande.total)}</b> a bien été reçue.</p>
+      <p class="muted">Le club va vous contacter au ${esc(r.commande.telephone)}. Vous recevrez une notification à chaque étape.</p>
+      ${inf.paiement ? `<div class="card" style="text-align:left;padding:10px 12px"><b>💳 Paiement</b><p style="white-space:pre-line;margin:4px 0 0">${esc(inf.paiement)}</p><small class="muted">Indiquez la référence ${esc(r.commande.numero)} lors du paiement.</small></div>` : ""}
+    </div><footer><button class="btn" onclick="closeModal();UI.shopTab='mes';render()">Voir mes commandes</button></footer>`;
+    render();
+  } catch (e) { apiErr(e); b.disabled = false; b.textContent = "✅ Commander"; }
+}
+async function annulerCommande(id) {
+  if (!confirm("Annuler cette commande ?")) return;
+  try { await api("POST", `commandes/${id}/annuler`, {}); const c = S.commandes.find(x => x.id === id); if (c) c.statut = "Annulée"; toast("Commande annulée"); render(); } catch (e) { apiErr(e); }
+}
+function cmdLines(c) { return (c.lignes || []).map(l => { const a = S.boutique.find(x => x.id === l.articleId); const ph = a && shopPhotos(a)[0]; return `${ph ? `<img src="/media/${esc(ph)}" alt="" style="width:34px;height:34px;object-fit:cover;border-radius:6px;vertical-align:middle;margin:2px 6px 2px 0">` : ""}${l.qte} × ${esc(l.nom)}${l.taille ? ` (${esc(l.taille)})` : ""} <small class="muted">· ${money(l.prix * l.qte)}</small>`; }).join("<br>"); }
+function cmdSteps(c) {
+  if (c.statut === "Annulée") return `<span class="tag t-grey">Annulée</span>`;
+  const st = ["Nouvelle", "Confirmée", "Prête", "Livrée"], k = st.indexOf(c.statut);
+  const lab = { Nouvelle: "Reçue", Confirmée: "Confirmée", Prête: c.livraison === "livraison" ? "En livraison" : "Prête", Livrée: "Livrée" };
+  return `<div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap">${st.map((s, i) => `<span class="tag ${i <= k ? "t-green" : "t-grey"}" style="${i <= k ? "" : "opacity:.55"}">${i <= k ? "✓ " : ""}${lab[s]}</span>`).join('<span class="muted">›</span>')}</div>`;
+}
+function mesCommandes() {
+  const list = [...S.commandes].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  if (!list.length) return `<div class="card">${empty("Vous n'avez pas encore passé de commande.", "bag")}</div>`;
+  return `<div style="display:grid;gap:12px;max-width:760px">${list.map(c => `<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>Commande ${esc(c.numero)}</b><small class="muted">${fmtDate(c.date)}</small></div>
+    <div style="margin:8px 0">${cmdLines(c)}</div><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><b style="color:var(--pri)">${money(c.total)}</b>${c.paye ? `<span class="tag t-green">💳 Payée${c.modePaiement ? " · " + esc(c.modePaiement) : ""}</span>` : c.statut !== "Annulée" ? `<span class="tag t-gold">En attente de paiement</span>` : ""}</div>
+    <div style="margin-top:10px">${cmdSteps(c)}</div>${c.statut === "Nouvelle" && !c.paye ? `<div style="margin-top:10px"><button class="btn ghost sm" onclick="annulerCommande('${c.id}')">Annuler la commande</button></div>` : ""}</div>`).join("")}</div>`;
+}
+async function cmdUpdate(id, patch) {
+  try { const r = await api("PUT", `commandes/${id}`, patch); const i = S.commandes.findIndex(x => x.id === id); if (i >= 0) S.commandes[i] = r.commande; bumpVersion(); render(); toast(patch.paye === true ? "Paiement enregistré (ajouté aux finances)" : "Commande mise à jour"); }
+  catch (e) { apiErr(e); render(); }
+}
+function cmdPay(id) {
+  const c = S.commandes.find(x => x.id === id); if (!c) return;
+  if (c.paye) { if (confirm("Annuler le paiement de cette commande ? La recette sera retirée des finances.")) cmdUpdate(id, { paye: false }); return; }
+  $("#modal").innerHTML = `<header><h2>💳 Paiement ${esc(c.numero)}</h2><button class="icon-btn" onclick="closeModal()">${I.x}</button></header><div class="body" style="display:block"><p>Montant : <b>${money(c.total)}</b> · ${esc(c.nom)}</p><div class="flabel" style="margin:8px 0 6px">Mode de paiement</div><div class="seg" id="payM">${PAY_MODES.map((m, i) => `<button type="button" class="${i === 0 ? "on" : ""}" onclick="document.querySelectorAll('#payM button').forEach(b=>b.classList.remove('on'));this.classList.add('on')">${m}</button>`).join("")}</div><p class="muted" style="font-size:13px;margin-top:10px">La recette est ajoutée automatiquement aux finances (catégorie Boutique).</p></div>
+  <footer><button class="btn ghost" onclick="closeModal()">Annuler</button><button class="btn gold" onclick="const m=document.querySelector('#payM button.on').textContent;closeModal();cmdUpdate('${id}',{paye:true,modePaiement:m})">Paiement reçu</button></footer>`;
+  $("#ov").classList.add("open");
+}
+function cmdDelete(id) { if (!confirm("Supprimer définitivement cette commande ? (le stock est remis si elle n'était pas livrée)")) return; api("DELETE", `commandes/${id}`).then(() => { S.commandes = S.commandes.filter(x => x.id !== id); bumpVersion(); render(); toast("Commande supprimée"); }, apiErr); }
+function staffCommandes() {
+  const all = [...S.commandes].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const filt = { atraiter: c => !["Livrée", "Annulée"].includes(c.statut), impayees: c => !c.paye && c.statut !== "Annulée", toutes: () => true }[UI.cmdFilter] || (() => true);
+  const list = all.filter(filt);
+  const payees = all.filter(c => c.paye), ca = payees.reduce((t, c) => t + (+c.total || 0), 0), du = all.filter(c => !c.paye && c.statut !== "Annulée").reduce((t, c) => t + (+c.total || 0), 0);
+  const wa = t => { const d = String(t || "").replace(/\D/g, ""); return d.length === 8 ? "223" + d : d; };
+  return `<div class="grid kpis" style="margin-bottom:14px"><div class="card kpi accent"><div class="lab">À traiter</div><div class="val">${all.filter(c => !["Livrée", "Annulée"].includes(c.statut)).length}</div><div class="sub">${newOrders()} nouvelle(s)</div></div><div class="card kpi"><div class="lab" style="display:flex;justify-content:space-between;align-items:center">Ventes encaissées ${eyeBtn()}</div><div class="val" style="font-size:24px">${mmask(ca)}</div><div class="sub">${payees.length} commande(s) payée(s)</div></div><div class="card kpi"><div class="lab">Reste à encaisser</div><div class="val" style="font-size:24px">${mmask(du)}</div><div class="sub">commandes non payées</div></div></div>
+  <div class="toolbar"><div class="seg">${[["atraiter", "À traiter"], ["impayees", "Non payées"], ["toutes", "Toutes"]].map(([k, l]) => `<button class="${UI.cmdFilter === k ? "on" : ""}" onclick="UI.cmdFilter='${k}';render()">${l}</button>`).join("")}</div><span class="muted">${list.length} commande(s)</span></div>
+  ${list.length ? `<div style="display:grid;gap:12px">${list.map(c => `<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><div><b style="font-size:16px">${esc(c.numero)}</b> <span class="tag ${CMD_CLS[c.statut] || ""}">${esc(c.statut)}</span> ${c.paye ? `<span class="tag t-green">💳 Payée${c.modePaiement ? " · " + esc(c.modePaiement) : ""}</span>` : c.statut !== "Annulée" ? `<span class="tag t-red">Non payée</span>` : ""}</div><small class="muted">${fmtDate(c.date)} · ${ago(c.date)}</small></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:10px"><div><b>${esc(c.nom)}</b> <small class="muted">${c.role === "joueur" ? "(joueur)" : c.role === "fan" ? "(supporter)" : ""}</small><br><a href="tel:${esc(c.telephone)}">📞 ${esc(c.telephone)}</a> · <a href="https://wa.me/${wa(c.telephone)}?text=${encodeURIComponent("Bonjour " + (c.nom || "") + ", concernant votre commande " + c.numero + " à la boutique AFM : ")}" target="_blank" rel="noopener">WhatsApp</a><br><small>${c.livraison === "livraison" ? "🚚 Livraison : " + esc(c.adresse || "") : "📍 Retrait au club"}</small>${c.note ? `<br><small class="muted">« ${esc(c.note)} »</small>` : ""}</div><div>${cmdLines(c)}<br><b style="color:var(--pri)">Total : ${money(c.total)}</b></div></div>
+    ${c.statut !== "Annulée" ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px">${c.statut === "Nouvelle" ? `<button class="btn sm" onclick="cmdUpdate('${c.id}',{statut:'Confirmée'})">✅ Confirmer</button>` : ""}${["Nouvelle", "Confirmée"].includes(c.statut) ? `<button class="btn sm" onclick="cmdUpdate('${c.id}',{statut:'Prête'})">📦 Prête</button>` : ""}${c.statut !== "Livrée" ? `<button class="btn sm" onclick="cmdUpdate('${c.id}',{statut:'Livrée'})">🤝 Livrée</button>` : ""}<button class="btn ${c.paye ? "ghost" : "gold"} sm" onclick="cmdPay('${c.id}')">${c.paye ? "Annuler le paiement" : "💳 Paiement reçu"}</button>${c.statut !== "Livrée" ? `<button class="btn ghost sm" onclick="if(confirm('Annuler cette commande ? Le stock sera remis.'))cmdUpdate('${c.id}',{statut:'Annulée'})">Annuler</button>` : ""}</div>` : `<div style="margin-top:10px"><button class="btn ghost sm" onclick="cmdDelete('${c.id}')">Supprimer</button></div>`}</div>`).join("")}</div>` : `<div class="card">${empty(UI.cmdFilter === "atraiter" ? "Aucune commande à traiter 👍" : "Aucune commande", "bag")}</div>`}`;
+}
+function shopSettings() {
+  const inf = S.boutiqueInfos || {};
+  return `<form class="card" style="max-width:720px" onsubmit="event.preventDefault();saveShopInfos(this)"><h3 style="margin-top:0">Réglages de la boutique</h3>
+    <label style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><input type="checkbox" name="ouverte" style="width:auto" ${inf.ouverte !== false ? "checked" : ""}> Boutique ouverte (les fans et les joueurs peuvent commander)</label>
+    ${field("Comment payer (affiché au moment de commander)", `<textarea class="input" name="paiement" rows="4" maxlength="600" placeholder="Ex. Orange Money au 76 00 00 00 (AFM), ou en espèces au retrait.">${esc(inf.paiement || "")}</textarea>`, true)}
+    ${field("Lieu et horaires de retrait", inp("retrait", inf.retrait, "text", 'maxlength="400" placeholder="Ex. Au terrain, après l\'entraînement (mardi et jeudi, 17 h)"'), true)}
+    <div style="margin-top:12px"><button class="btn">Enregistrer</button></div></form>`;
+}
+async function saveShopInfos(f) {
+  const fd = new FormData(f); const b = { ouverte: fd.has("ouverte"), paiement: fd.get("paiement"), retrait: fd.get("retrait") };
+  try { const r = await api("PUT", "boutique-infos", b); S.boutiqueInfos = r.infos; bumpVersion(); toast("Réglages enregistrés"); render(); } catch (e) { apiErr(e); }
+}
+function vBoutique() {
+  const admin = isAdminView();
+  if (admin) {
+    const tabs = [["commandes", `Commandes${newOrders() ? ` (${newOrders()})` : ""}`], ["articles", "Articles"], ["reglages", "Réglages"]];
+    return head("Boutique du club", "Vendez maillots, écharpes et accessoires : les fans et les joueurs commandent dans l'application, vous suivez le paiement et la remise.", `<button class="btn gold" onclick="openForm('boutique')">${I.plus} Nouvel article</button>`) +
+      `<div class="toolbar"><div class="seg">${tabs.map(([k, l]) => `<button class="${UI.shopTab === k ? "on" : ""}" onclick="UI.shopTab='${k}';render()">${l}</button>`).join("")}</div></div>` +
+      (UI.shopTab === "articles" ? shopCatalog(true) : UI.shopTab === "reglages" ? shopSettings() : staffCommandes());
+  }
+  const tab = UI.shopTab === "mes" ? "mes" : "cat"; const n = cartCount();
+  return `<div class="top"><div><h1>Boutique</h1><p>Les articles officiels de l'${esc(S.settings.nom || "AFM")} · soutenez votre club 💙</p></div>${n ? `<button class="btn gold" onclick="openCart()">🛒 Panier (${n}) · ${money(cartTotal())}</button>` : ""}</div>
+    ${S.boutiqueInfos.ouverte === false ? `<p class="banner">La boutique est fermée pour le moment.</p>` : ""}
+    <div class="toolbar"><div class="seg"><button class="${tab === "cat" ? "on" : ""}" onclick="UI.shopTab='cat';render()">Articles</button><button class="${tab === "mes" ? "on" : ""}" onclick="UI.shopTab='mes';render()">Mes commandes${S.commandes.length ? ` (${S.commandes.length})` : ""}</button></div></div>` +
+    (tab === "mes" ? mesCommandes() : shopCatalog(false)) +
+    (n && tab === "cat" ? `<div class="cart-bar" onclick="openCart()"><span>🛒 ${n} article(s) · <b>${money(cartTotal())}</b></span><b>Commander ›</b></div>` : "");
+}
+
+/* ================= Galerie : vidéos ================= */
+const ytId = u => { const m = String(u || "").match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/); return m ? m[1] : ""; };
+const isVid = x => !!(x && (x.video || x.videoKey || x.youtube));
+const galThumb = x => x.photo ? `<img src="/media/${esc(x.photo)}" alt="" loading="lazy">` : x.youtube && ytId(x.youtube) ? `<img src="https://i.ytimg.com/vi/${ytId(x.youtube)}/hqdefault.jpg" alt="" loading="lazy">` : `<div style="width:100%;height:100%;background:linear-gradient(135deg,var(--pri),#0b0940)"></div>`;
+const galItem = (x, list, i) => `<div class="gi" onclick="openLb(${list},${i})">${galThumb(x)}${isVid(x) ? `<b class="play">▶</b>` : ""}${x.legende ? `<span>${esc(x.legende)}</span>` : ""}</div>`;
+function videoFrame(file) {
+  return new Promise(ok => {
+    const url = URL.createObjectURL(file), v = document.createElement("video"); let done = false;
+    const fin = b => { if (done) return; done = true; URL.revokeObjectURL(url); ok(b); };
+    v.muted = true; v.playsInline = true; v.preload = "metadata"; v.src = url;
+    v.onloadeddata = () => { try { v.currentTime = Math.min(1.5, (v.duration || 2) / 3); } catch (e) { fin(null); } };
+    v.onseeked = () => { try { const k = Math.min(1, 1200 / Math.max(v.videoWidth, v.videoHeight)); const c = document.createElement("canvas"); c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k); c.getContext("2d").drawImage(v, 0, 0, c.width, c.height); c.toBlob(b => fin(b), "image/jpeg", .85); } catch (e) { fin(null); } };
+    v.onerror = () => fin(null); setTimeout(() => fin(null), 12000);
+  });
+}
+function openGalVideo() {
+  const cat = UI.galCat !== "Toutes" && UI.galCat !== "Vidéos" ? UI.galCat : "Matchs";
+  $("#modal").innerHTML = `<header><h2>🎬 Ajouter une vidéo</h2><button class="icon-btn" onclick="closeModal()">${I.x}</button></header><div class="body">
+    ${S.videosDisponible ? `<div class="full"><div class="flabel" style="margin-bottom:6px">Vidéo depuis le téléphone ou l'ordinateur (MP4 conseillé · 300 Mo max)</div><input type="file" id="gvFile" accept="video/mp4,video/quicktime,video/webm,video/3gpp,.mp4,.mov,.webm,.3gp,.mkv" class="input"></div><div class="full muted" style="text-align:center;font-size:13px">— ou —</div>` : ""}
+    ${field("Lien YouTube" + (S.videosDisponible ? " (au lieu d'un fichier)" : ""), inp("gvYt", "", "url", 'id="gvYt" placeholder="https://youtu.be/…"'), true)}
+    ${field("Légende", inp("gvLeg", "", "text", 'id="gvLeg" maxlength="120" placeholder="Ex. Les buts contre le Djoliba"'), true)}
+    ${field("Catégorie", `<select class="input" id="gvCat">${opt(GAL_CATS, cat)}</select>`)}${field("Date", inp("gvDate", today(), "date", 'id="gvDate"'))}
+    <div class="full" id="gvProg"></div>
+  </div><footer><button class="btn ghost" onclick="closeModal()">Annuler</button><button class="btn gold" id="gvBtn" onclick="galVideoSend()">Ajouter à la galerie</button></footer>`;
+  $("#ov").classList.add("open");
+}
+async function galVideoSend() {
+  const f = $("#gvFile") && $("#gvFile").files[0], yt = $("#gvYt").value.trim();
+  const base = { legende: $("#gvLeg").value.trim().slice(0, 120), categorie: $("#gvCat").value, date: $("#gvDate").value || today() };
+  const btn = $("#gvBtn"), prog = $("#gvProg");
+  const finish = async doc => { const now = nowIso(); doc = { id: uid(), photo: "", ...base, ...doc, createdAt: now, updatedAt: now }; await api("PUT", `data/galerie/${doc.id}`, doc); S.galerie.push(doc); bumpVersion(); closeModal(); UI.lib = "galerie"; render(); toast("Vidéo ajoutée à la galerie ✅"); };
+  if (!f) {
+    if (!ytId(yt)) { toast(S.videosDisponible ? "Choisissez une vidéo ou collez un lien YouTube" : "Collez un lien YouTube valide"); return; }
+    btn.disabled = true; try { await finish({ youtube: yt }); } catch (e) { apiErr(e); btn.disabled = false; } return;
+  }
+  const mime = VID_TYPES[(f.name.split(".").pop() || "").toLowerCase()] || f.type;
+  if (!Object.values(VID_TYPES).includes(mime)) { toast("Format non pris en charge : utilisez une vidéo MP4"); return; }
+  if (f.size > 300 * 1048576) { toast("Vidéo trop lourde (300 Mo max) : raccourcissez-la ou compressez-la"); return; }
+  btn.disabled = true; prog.innerHTML = "Préparation…";
+  let photo = ""; try { const blob = await videoFrame(f); if (blob) photo = await uploadImage(blob, 1200); } catch (e) {}
+  let r; try { r = await api("POST", "videos/upload", { galerie: true, mime, size: f.size }); } catch (e) { btn.disabled = false; prog.innerHTML = ""; return apiErr(e); }
+  const xhr = new XMLHttpRequest(); xhr.open("PUT", r.upload); xhr.setRequestHeader("Content-Type", mime);
+  xhr.upload.onprogress = ev => { if (!ev.lengthComputable) return; const p = Math.round(ev.loaded / ev.total * 100); prog.innerHTML = `<div class="bar"><i style="width:${p}%"></i></div><small class="muted">Envoi : ${p} % (${(ev.loaded / 1048576).toFixed(0)} / ${(ev.total / 1048576).toFixed(0)} Mo). Gardez cette fenêtre ouverte.</small>`; };
+  xhr.onload = async () => { if (xhr.status >= 200 && xhr.status < 300) { try { await finish({ photo, videoKey: r.key, video: r.url }); } catch (e) { apiErr(e); btn.disabled = false; } } else { btn.disabled = false; prog.innerHTML = ""; toast("Échec de l'envoi (" + xhr.status + ")"); } };
+  xhr.onerror = () => { btn.disabled = false; prog.innerHTML = ""; toast("Envoi interrompu : vérifiez la connexion internet."); };
+  xhr.send(f);
 }
 
 /* ================= Matchs ================= */
@@ -1862,7 +2076,7 @@ function savePointage() {
 }
 
 /* ================= Finances ================= */
-const CAT_R = ["Cotisation", "Sponsor", "Subvention", "Billetterie", "Don", "Autre recette"];
+const CAT_R = ["Cotisation", "Boutique", "Sponsor", "Subvention", "Billetterie", "Don", "Autre recette"];
 const CAT_D = ["Équipement", "Transport", "Arbitrage", "Location terrain", "Soins médicaux", "Primes", "Restauration", "Autre dépense"];
 function vFinances() {
   const c = caisse();
@@ -2131,10 +2345,21 @@ function openForm(col, id) {
       field("Ordre d'affichage", inp("ordre", x.ordre, "number", 'placeholder="1 = en premier"')) + field("Depuis (année)", inp("depuis", x.depuis, "number", 'min="1900" max="2100"')) +
       field("Présentation", `<textarea class="input" name="bio" rows="3">${esc(x.bio || "")}</textarea>`, true) + photoField(x.photo, 700);
   }
+  if (col === "boutique") {
+    const a = it || { categorie: "Maillots", actif: true, stock: "" };
+    title = it ? "Modifier l'article" : "Nouvel article";
+    body = field("Nom de l'article *", inp("nom", a.nom, "text", 'required maxlength="100" placeholder="Ex. Maillot domicile 2026"'), true) +
+      field(`Prix (${esc(S.settings.devise || "FCFA")}) *`, inp("prix", a.prix, "number", 'required min="0" step="any"')) + field("Catégorie", `<select class="input" name="categorie">${opt(SHOP_CATS, a.categorie)}</select>`) +
+      field("Tailles (séparées par des virgules)", inp("tailles", a.tailles, "text", 'maxlength="120" placeholder="Ex. S, M, L, XL — vide si pas de taille"')) + field("Stock disponible", inp("stock", a.stock, "number", 'min="0" placeholder="Vide = illimité"')) +
+      field("Description", `<textarea class="input" name="description" rows="3" maxlength="1000" placeholder="Matière, couleurs, flocage possible…">${esc(a.description || "")}</textarea>`, true) + photoField(a.photo, 1400, "photo", "Photo principale (affichée dans la boutique)") +
+      `<div class="full flabel" style="margin-top:4px">Autres photos (facultatif) : dos, détail du logo, porté par un joueur…</div>` +
+      ["photo2", "photo3", "photo4"].map((k, i) => photoField(a[k], 1400, k, "Photo " + (i + 2)).replace('<div class="full">', '<div>')).join("") +
+      `<label class="full" style="flex-direction:row;align-items:center;gap:8px;font-weight:500"><input type="checkbox" name="actif" style="width:auto" ${a.actif !== false ? "checked" : ""}> Visible dans la boutique</label>`;
+  }
   if (col === "galerie") {
     const x = it || { categorie: "Matchs", date: today() };
-    title = "Modifier la photo";
-    body = `<div class="full" style="text-align:center">${x.photo ? `<img src="/media/${esc(x.photo)}" style="max-width:100%;max-height:260px;border-radius:10px" alt="">` : ""}</div><input type="hidden" name="photo" value="${esc(x.photo || "")}">` +
+    title = isVid(x) ? "Modifier la vidéo" : "Modifier la photo";
+    body = `<div class="full" style="text-align:center">${x.video ? `<video src="${esc(x.video)}" controls preload="metadata" playsinline style="max-width:100%;max-height:260px;border-radius:10px;background:#000"></video>` : x.photo ? `<img src="/media/${esc(x.photo)}" style="max-width:100%;max-height:260px;border-radius:10px" alt="">` : x.youtube ? `<a href="${esc(x.youtube)}" target="_blank" rel="noopener">▶ ${esc(x.youtube)}</a>` : ""}</div><input type="hidden" name="photo" value="${esc(x.photo || "")}">` +
       field("Légende", inp("legende", x.legende), true) + field("Catégorie", `<select class="input" name="categorie">${opt(GAL_CATS, x.categorie)}</select>`) + field("Date", inp("date", x.date, "date"));
   }
   if (col === "annonces") {
@@ -2186,10 +2411,11 @@ function submitForm(f) {
   if (col === "annonces" && !id) obj.date = obj.createdAt;
   if (col === "annonces") obj.public = fd.has("public");
   if (col === "players") { obj.profilPublic = fd.has("profilPublic"); obj.evalPublique = fd.has("evalPublique"); }
+  if (col === "boutique") { obj.actif = fd.has("actif"); obj.prix = +obj.prix || 0; obj.stock = obj.stock === "" ? "" : Math.max(0, Math.floor(+obj.stock || 0)); }
   saveItem(col, obj); closeModal(); toast(col === "annonces" && !id ? "Annonce publiée" : "Enregistré");
 }
 function askDelete(col, id) {
-  const lab = { players: "ce joueur", matches: "ce match", trainings: "cette séance", finances: "cette opération", annonces: "cette annonce", histoire: "cette étape", trophees: "ce trophée", membres: "ce membre", galerie: "cette photo" }[col];
+  const lab = { players: "ce joueur", matches: "ce match", trainings: "cette séance", finances: "cette opération", annonces: "cette annonce", histoire: "cette étape", trophees: "ce trophée", membres: "ce membre", galerie: "cet élément de la galerie", boutique: "cet article" }[col];
   $("#modal").innerHTML = `<header><h2>Supprimer ${lab} ?</h2><button class="icon-btn" onclick="closeModal()">${I.x}</button></header>
   <div class="body"><p class="full" style="margin:0">Cette action est définitive.</p></div>
   <footer><button class="btn ghost" onclick="closeModal()">Annuler</button><button class="btn danger" onclick="removeItem('${col}','${id}');closeModal();toast('Supprimé')">Supprimer</button></footer>`;
@@ -2232,13 +2458,13 @@ async function choosePhoto(btn, maxDim) {
 /* ================= Bibliothèque ================= */
 const FONCTIONS = ["Président", "Vice-président", "Secrétaire général", "Trésorier", "Dirigeant", "Entraîneur principal", "Entraîneur adjoint", "Entraîneur des gardiens", "Préparateur physique", "Médecin / Kiné", "Intendant", "Communication", "Autre"];
 const GAL_CATS = ["Matchs", "Affiches", "Entraînements", "Événements", "Membres", "Trophées", "Autre"];
-const LIB_TABS = [["presentation", "Présentation"], ["histoire", "Parcours"], ["trophees", "Trophées"], ["membres", "Membres du club"], ["galerie", "Galerie photos"]];
+const LIB_TABS = [["presentation", "Présentation"], ["histoire", "Parcours"], ["trophees", "Trophées"], ["membres", "Membres du club"], ["galerie", "Photos et vidéos"]];
 const libEdit = (col, id) => canWrite && isAdminView() ? `<div class="ft"><button class="icon-btn" title="Modifier" onclick="openForm('${col}','${id}')">${I.edit}</button><button class="icon-btn" title="Supprimer" onclick="askDelete('${col}','${id}')">${I.trash}</button></div>` : "";
 const photoOr = (id, ic) => id ? `<img src="/media/${esc(id)}" alt="" loading="lazy">` : I[ic];
 function vLibrary() {
   const tab = LIB_TABS.some(t => t[0] === UI.lib) ? UI.lib : "presentation";
   const edit = canWrite && isAdminView();
-  const addBtn = { presentation: `<button class="btn gold" onclick="openPresForm()">${I.edit.replace("<svg", '<svg width="15" height="15"')} Modifier la présentation</button>`, histoire: `<button class="btn" onclick="openForm('histoire')">${I.plus} Ajouter une étape</button>`, trophees: `<button class="btn" onclick="openForm('trophees')">${I.plus} Ajouter un trophée</button>`, membres: `<button class="btn" onclick="openForm('membres')">${I.plus} Ajouter un membre</button>`, galerie: `<button class="btn gold" onclick="addGalleryPhotos()">${I.plus} Ajouter des photos</button>` }[tab];
+  const addBtn = { presentation: `<button class="btn gold" onclick="openPresForm()">${I.edit.replace("<svg", '<svg width="15" height="15"')} Modifier la présentation</button>`, histoire: `<button class="btn" onclick="openForm('histoire')">${I.plus} Ajouter une étape</button>`, trophees: `<button class="btn" onclick="openForm('trophees')">${I.plus} Ajouter un trophée</button>`, membres: `<button class="btn" onclick="openForm('membres')">${I.plus} Ajouter un membre</button>`, galerie: `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" onclick="openGalVideo()">🎬 Ajouter une vidéo</button><button class="btn gold" onclick="addGalleryPhotos()">${I.plus} Ajouter des photos</button></div>` }[tab];
   let body = "";
   if (tab === "presentation") {
     body = presHTML(S.presentation || {}, { nom: S.settings.nom, saison: S.settings.saison }) +
@@ -2260,18 +2486,18 @@ function vLibrary() {
   }
   if (tab === "galerie") {
     const all = [...S.galerie].sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.createdAt || "").localeCompare(a.createdAt || ""));
-    const cats = ["Toutes", ...GAL_CATS.filter(c => all.some(x => x.categorie === c))];
-    const list = UI.galCat === "Toutes" ? all : all.filter(x => x.categorie === UI.galCat);
+    const cats = ["Toutes", ...(all.some(isVid) ? ["Vidéos"] : []), ...GAL_CATS.filter(c => all.some(x => x.categorie === c))];
+    const list = UI.galCat === "Toutes" ? all : UI.galCat === "Vidéos" ? all.filter(isVid) : all.filter(x => x.categorie === UI.galCat);
     window._gal = list;
-    body = (all.length ? `<div class="toolbar"><div class="seg">${cats.map(c => `<button class="${UI.galCat === c ? "on" : ""}" onclick="UI.galCat='${c}';render()">${c}</button>`).join("")}</div><span class="muted">${list.length} photo(s)</span></div>` : "") +
-      (list.length ? `<div class="gal">${list.map((x, i) => `<div class="gi" onclick="openLb(window._gal,${i})"><img src="/media/${esc(x.photo)}" alt="" loading="lazy">${x.legende ? `<span>${esc(x.legende)}</span>` : ""}</div>`).join("")}</div>` : `<div class="card">${empty("Aucune photo pour l'instant.", "img")}</div>`);
+    body = (all.length ? `<div class="toolbar"><div class="seg">${cats.map(c => `<button class="${UI.galCat === c ? "on" : ""}" onclick="UI.galCat='${c}';render()">${c}</button>`).join("")}</div><span class="muted">${list.length} élément(s)</span></div>` : "") +
+      (list.length ? `<div class="gal">${list.map((x, i) => galItem(x, "window._gal", i)).join("")}</div>` : `<div class="card">${empty("Aucune photo ni vidéo pour l'instant.", "img")}</div>`);
   }
   return head(VIEW() === "fan" ? "Le club" : "Bibliothèque", "L'histoire, les trophées, les membres et les photos de l'AFM", addBtn) +
     `<div class="toolbar"><div class="seg">${LIB_TABS.map(([k, l]) => `<button class="${tab === k ? "on" : ""}" onclick="UI.lib='${k}';render()">${l}</button>`).join("")}</div></div>` + body;
 }
 async function addGalleryPhotos() {
   const files = await pickFiles(true); if (!files.length) return;
-  const cat = UI.galCat !== "Toutes" ? UI.galCat : "Matchs";
+  const cat = UI.galCat !== "Toutes" && UI.galCat !== "Vidéos" ? UI.galCat : "Matchs";
   let ok = 0;
   for (const [i, f] of files.entries()) {
     toast(`Envoi de la photo ${i + 1} / ${files.length}…`);
@@ -2285,13 +2511,15 @@ let LB = { list: [], i: 0 };
 function openLb(list, i) { LB = { list, i }; showLb(); $("#lb").classList.add("open"); }
 function showLb() {
   const x = LB.list[LB.i]; if (!x) return;
-  $("#lbImg").src = "/media/" + x.photo;
+  const vb = $("#lbVid"), im = $("#lbImg"); vb.innerHTML = "";
+  if (isVid(x)) { im.style.display = "none"; im.removeAttribute("src"); vb.style.display = ""; vb.innerHTML = x.video ? `<video src="${esc(x.video)}" controls autoplay playsinline preload="metadata"${x.photo ? ` poster="/media/${esc(x.photo)}"` : ""}></video>` : ytId(x.youtube) ? `<iframe src="https://www.youtube-nocookie.com/embed/${ytId(x.youtube)}?autoplay=1" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe>` : ""; }
+  else { vb.style.display = "none"; im.style.display = ""; im.src = "/media/" + x.photo; }
   const edit = canWrite && isAdminView() && x.id && S.galerie.some(g => g.id === x.id);
-  $("#lbCap").innerHTML = `${esc(x.legende || "")}${x.date ? ` <small style="opacity:.7">· ${fmtDate(x.date)}</small>` : ""}${edit ? `<div style="margin-top:8px;display:flex;gap:8px;justify-content:center"><button class="btn sm gold" onclick="closeLb();openForm('galerie','${x.id}')">Modifier la légende</button><button class="btn sm danger" onclick="closeLb();askDelete('galerie','${x.id}')">Supprimer</button></div>` : ""}`;
+  $("#lbCap").innerHTML = `${esc(x.legende || "")}${x.date ? ` <small style="opacity:.7">· ${fmtDate(x.date)}</small>` : ""}${edit ? `<div style="margin-top:8px;display:flex;gap:8px;justify-content:center"><button class="btn sm gold" onclick="closeLb();openForm('galerie','${x.id}')">Modifier la légende</button>${x.video ? `<a class="btn sm ghost-w" style="text-decoration:none" href="${esc(x.video)}" download target="_blank" rel="noopener">Télécharger</a>` : ""}<button class="btn sm danger" onclick="closeLb();askDelete('galerie','${x.id}')">Supprimer</button></div>` : ""}`;
   document.querySelectorAll("#lb .nav-l,#lb .nav-r").forEach(b => b.style.display = LB.list.length > 1 ? "" : "none");
 }
 function lbStep(d) { LB.i = (LB.i + d + LB.list.length) % LB.list.length; showLb(); }
-function closeLb() { $("#lb").classList.remove("open"); }
+function closeLb() { $("#lb").classList.remove("open"); $("#lbVid").innerHTML = ""; }
 document.addEventListener("keydown", e => { if (!$("#lb").classList.contains("open")) return; if (e.key === "Escape") closeLb(); if (e.key === "ArrowLeft") lbStep(-1); if (e.key === "ArrowRight") lbStep(1); });
 
 /* ================= Présentation du club ================= */
@@ -2688,8 +2916,9 @@ function vFHome() {
     <div class="card"><h3>Meilleurs buteurs</h3>${leaderList(topOf(goalsBy(), 3), "but(s)")}<h3 style="margin-top:14px">Meilleurs passeurs</h3>${leaderList(topOf(assistsBy(), 3), "passe(s)")}</div>
   </div>
   <div class="grid two" style="margin-top:16px">
-    <div class="card"><h3>Dernières photos <a href="#bibliotheque" onclick="UI.lib='galerie'" class="muted" style="font-size:13px;font-family:Inter">Galerie</a></h3>
-      ${gal.length ? `<div class="gal" style="grid-template-columns:repeat(3,1fr)">${gal.map((x, i) => `<div class="gi" onclick="openLb(window._galHome,${i})"><img src="/media/${esc(x.photo)}" alt="" loading="lazy"></div>`).join("")}</div>` : empty("Pas encore de photos", "img")}
+    <div class="card"><h3>Boutique du club <a href="#boutique" class="muted" style="font-size:13px;font-family:Inter">Voir tout</a></h3>${S.boutique.filter(a => a.actif !== false).length ? `<div class="gal" style="grid-template-columns:repeat(3,1fr)">${S.boutique.filter(a => a.actif !== false).slice(0, 3).map(a => `<div class="gi" onclick="location.hash='#boutique';setTimeout(()=>openArticle('${a.id}'),50)">${shopPhotos(a).length ? `<img src="/media/${esc(shopPhotos(a)[0])}" alt="" loading="lazy">` : `<div style="height:100%;display:grid;place-items:center;font-size:34px">🛍️</div>`}<span>${esc(a.nom)} · ${money(a.prix)}</span></div>`).join("")}</div>` : empty("La boutique arrive bientôt", "bag")}</div>
+    <div class="card"><h3>Photos et vidéos <a href="#bibliotheque" onclick="UI.lib='galerie'" class="muted" style="font-size:13px;font-family:Inter">Galerie</a></h3>
+      ${gal.length ? `<div class="gal" style="grid-template-columns:repeat(3,1fr)">${gal.map((x, i) => galItem({ ...x, legende: "" }, "window._galHome", i)).join("")}</div>` : empty("Pas encore de photos", "img")}
     </div>
   </div>`;
 }
