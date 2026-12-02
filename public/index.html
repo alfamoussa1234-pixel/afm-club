@@ -1984,6 +1984,69 @@ async function streamDelete(mid) {
 const streamOn = m => !!(m.stream && m.stream.actif);
 const streamReplay = m => !!(m.stream && !m.stream.actif && +m.stream.last >= 0);
 
+/* ================= Image de la composition de départ ================= */
+async function compoCanvas(m) {
+  const c = m.compo; const f = FORMATIONS[c.formation] || FORMATIONS["4-4-2"];
+  const W = 1080, H = 1350, cv = document.createElement("canvas"); cv.width = W; cv.height = H; const g = cv.getContext("2d");
+  try { await document.fonts.ready; } catch (e) {}
+  const F = (w, s, cond) => `${w} ${s}px ${cond ? '"Barlow Condensed", ' : ""}Inter, Arial, sans-serif`;
+  const rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+  const bg = g.createLinearGradient(0, 0, W, H); bg.addColorStop(0, "#2a24a8"); bg.addColorStop(.5, "#1e1882"); bg.addColorStop(1, "#0a0838"); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  g.strokeStyle = "rgba(255,255,255,.04)"; g.lineWidth = 2; for (let i = -H; i < W; i += 34) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + H, H); g.stroke(); }
+  const logo = await loadImg("logo.png");
+  // en-tête
+  if (logo) g.drawImage(logo, 50, 40, 120, 120);
+  g.fillStyle = "#e8b43a"; g.font = F(800, 30, 1); g.save(); g.letterSpacing = "6px"; g.fillText("COMPOSITION DE DÉPART", 196, 80); g.restore();
+  g.fillStyle = "#fff"; let ts = 66; const titre = `${(S.settings.nom || "AFM").toUpperCase()}  –  ${String(m.adversaire || "").toUpperCase()}`; g.font = F(800, ts, 1); while (g.measureText(titre).width > W - 250 && ts > 34) { ts -= 2; g.font = F(800, ts, 1); } g.fillText(titre, 196, 146);
+  g.fillStyle = "rgba(255,255,255,.75)"; const info0 = [m.competition, fmtDay(m.date), m.heure ? m.heure.replace(":", " h ") : "", m.lieu].filter(Boolean).join("  ·  "), info = info0.charAt(0).toUpperCase() + info0.slice(1); let is = 26; g.font = F(600, is); while (g.measureText(info).width > W - 240 && is > 16) { is--; g.font = F(600, is); } g.fillText(info, 196, 190);
+  // terrain
+  const px = 60, py = 232, pw = W - 120, ph = 880;
+  g.save(); rr(px, py, pw, ph, 26); g.clip();
+  for (let i = 0; i < 10; i++) { g.fillStyle = i % 2 ? "#2f8f45" : "#2a8540"; g.fillRect(px, py + i * ph / 10, pw, ph / 10 + 1); }
+  g.strokeStyle = "rgba(255,255,255,.55)"; g.lineWidth = 4;
+  g.strokeRect(px + 20, py + 20, pw - 40, ph - 40);
+  g.beginPath(); g.moveTo(px + 20, py + ph / 2); g.lineTo(px + pw - 20, py + ph / 2); g.stroke();
+  g.beginPath(); g.arc(px + pw / 2, py + ph / 2, 90, 0, 7); g.stroke();
+  const bw = pw * .5, bh = ph * .16; g.strokeRect(px + (pw - bw) / 2, py + 20, bw, bh); g.strokeRect(px + (pw - bw) / 2, py + ph - 20 - bh, bw, bh);
+  const sw = pw * .24, sh = ph * .065; g.strokeRect(px + (pw - sw) / 2, py + 20, sw, sh); g.strokeRect(px + (pw - sw) / 2, py + ph - 20 - sh, sw, sh);
+  if (logo) { g.globalAlpha = .10; g.drawImage(logo, px + pw / 2 - 150, py + ph / 2 - 150, 300, 300); g.globalAlpha = 1; }
+  g.restore();
+  // joueurs
+  const tit = c.titulaires || [];
+  for (let i = 0; i < f.length; i++) {
+    const [lab, x, y] = f[i]; const t = tit.find(s => s.slot === i), p = t && pById(t.playerId);
+    const yy = i === 0 ? 97 : y, cx = px + pw * x / 100, cy = py + 30 + (ph - 100) * yy / 100, R = 44;
+    g.save(); g.shadowColor = "rgba(0,0,0,.35)"; g.shadowBlur = 12; g.beginPath(); g.arc(cx, cy, R, 0, 7); g.fillStyle = "#1e1882"; g.fill(); g.restore();
+    g.lineWidth = 6; g.strokeStyle = "#e8b43a"; g.beginPath(); g.arc(cx, cy, R, 0, 7); g.stroke();
+    const ph2 = p && p.photo ? await loadImg("/media/" + p.photo) : null;
+    if (ph2) { g.save(); g.beginPath(); g.arc(cx, cy, R - 4, 0, 7); g.clip(); const s = Math.max((2 * R) / ph2.width, (2 * R) / ph2.height); g.drawImage(ph2, cx - ph2.width * s / 2, cy - ph2.height * s / 2, ph2.width * s, ph2.height * s); g.restore(); }
+    else { g.fillStyle = "#fff"; g.font = F(800, 40, 1); g.textAlign = "center"; g.fillText(p ? (p.numero || lab) : lab, cx, cy + 14); }
+    if (ph2 && p.numero) { g.beginPath(); g.arc(cx + R - 6, cy + R - 10, 19, 0, 7); g.fillStyle = "#e8b43a"; g.fill(); g.fillStyle = "#1e1882"; g.font = F(800, 22, 1); g.textAlign = "center"; g.fillText(p.numero, cx + R - 6, cy + R - 2); }
+    if (p && c.capitaine === p.id) { g.beginPath(); g.arc(cx - R + 6, cy - R + 8, 17, 0, 7); g.fillStyle = "#e8b43a"; g.fill(); g.fillStyle = "#1e1882"; g.font = F(800, 22, 1); g.textAlign = "center"; g.fillText("C", cx - R + 6, cy - R + 16); }
+    const nm = p ? (p.prenom ? p.prenom[0] + ". " : "") + p.nom : lab; g.font = F(700, 26, 1); const tw = Math.min(210, g.measureText(nm).width + 24);
+    rr(cx - tw / 2, cy + R + 8, tw, 38, 10); g.fillStyle = "rgba(10,8,56,.85)"; g.fill();
+    g.fillStyle = "#fff"; g.textAlign = "center"; g.fillText(nm.length > 16 ? nm.slice(0, 15) + "…" : nm, cx, cy + R + 36); g.textAlign = "left";
+  }
+  // banc
+  const bench = (c.remplacants || []).filter(pById);
+  let by = py + ph + 50;
+  g.fillStyle = "#e8b43a"; g.font = F(800, 28, 1); g.save(); g.letterSpacing = "4px"; g.fillText(`REMPLAÇANTS${bench.length ? "" : " : —"}`, 60, by); g.restore();
+  g.fillStyle = "#fff"; g.font = F(600, 26);
+  let bx = 60; by += 44;
+  for (const id of bench) { const p = pById(id), t = `${p.numero ? p.numero + ". " : ""}${p.prenom ? p.prenom[0] + ". " : ""}${p.nom}`; const w = g.measureText(t).width + 34; if (bx + w > W - 60) { bx = 60; by += 48; } if (by > H - 70) break; rr(bx, by - 30, w, 42, 21); g.fillStyle = "rgba(255,255,255,.12)"; g.fill(); g.fillStyle = "#fff"; g.fillText(t, bx + 17, by); bx += w + 12; }
+  // pied
+  g.fillStyle = "#e8b43a"; g.fillRect(0, H - 54, W, 54);
+  g.fillStyle = "#1e1882"; g.font = F(800, 26, 1); g.save(); g.letterSpacing = "3px"; g.fillText(`SYSTÈME ${c.formation}`, 60, H - 18); g.textAlign = "right"; g.fillText("ALLEZ L'AFM ! 💙", W - 60, H - 18); g.restore();
+  return cv;
+}
+async function compoDownload(mid) {
+  const m = S.matches.find(x => x.id === mid); if (!m || !m.compo || !(m.compo.titulaires || []).length) { toast("Enregistrez d'abord la composition"); return; }
+  toast("Préparation de l'image…");
+  const cv = await compoCanvas(m), blob = await new Promise(ok => cv.toBlob(ok, "image/png")), name = `compo-${(S.settings.nom || "AFM").toLowerCase()}-${String(m.adversaire || "match").toLowerCase().replace(/[^a-z0-9]+/gi, "-")}.png`;
+  if (navigator.canShare) { const fl = new File([blob], name, { type: "image/png" }); if (navigator.canShare({ files: [fl] })) { try { await navigator.share({ files: [fl], title: "Composition de départ" }); return; } catch (e) { if (e.name === "AbortError") return; } } }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500); toast("Image de la composition téléchargée");
+}
+
 /* ================= Matchs ================= */
 function vMatches() {
   let list = sortedMatches();
@@ -2024,7 +2087,7 @@ function openCompo(matchId) {
   (c.titulaires || []).forEach(t => CP.slots[t.slot] = t.playerId);
   $("#modal").classList.add("xl");
   $("#modal").innerHTML = `<header><h2>Composition · ${esc(m.adversaire)} (${fmtDate(m.date)})</h2><button class="icon-btn" onclick="closeModal()">${I.x}</button></header><div class="body" style="display:block" id="cpBody"></div>
-  <footer><button class="btn ghost" onclick="closeModal()">Annuler</button><button class="btn" onclick="saveCompo()">Enregistrer la composition</button></footer>`;
+  <footer><button class="btn ghost" onclick="closeModal()">Annuler</button><button class="btn ghost" onclick="saveCompo().then(()=>compoDownload('${matchId}'))">📥 Enregistrer et télécharger l'image</button><button class="btn" onclick="saveCompo()">Enregistrer la composition</button></footer>`;
   $("#ov").classList.add("open"); compoRender();
 }
 function compoRender() {
@@ -2049,7 +2112,8 @@ function saveCompo() {
   const titulaires = Object.entries(CP.slots).filter(([, v]) => v).map(([s, v]) => ({ slot: +s, playerId: v }));
   const compo = { formation: CP.formation, titulaires, remplacants: CP.remplacants, capitaine: CP.capitaine, public: CP.public };
   const convoques = [...new Set([...(m.convoques || []), ...titulaires.map(t => t.playerId), ...CP.remplacants])];
-  saveItem("matches", { ...m, compo, convoques, updatedAt: nowIso() }); closeModal(); toast("Composition enregistrée");
+  const pr = saveItem("matches", { ...m, compo, convoques, updatedAt: nowIso() }); closeModal(); toast("Composition enregistrée");
+  return Promise.resolve(pr).catch(() => {});
 }
 function openMatch(id) {
   const m = S.matches.find(x => x.id === id); if (!m) return;
@@ -2066,7 +2130,7 @@ function openMatch(id) {
   ${m.direct ? `<div style="margin:12px 0">${isLive(m) ? `<span class="tag live" style="margin-bottom:6px">● EN DIRECT</span>` : `<b>📹 Vidéo du match</b>`}${liveEmbed(m.direct)}</div>` : ""}
   <p class="muted" style="text-align:center;margin:8px 0 14px">${esc(m.competition || "Match")} · ${fmtDay(m.date)}${m.heure ? " · " + esc(m.heure) : ""}${m.stade ? " · " + esc(m.stade) : ""}</p>
   ${p || isLive(m) ? `<h3 style="font-size:20px;margin:0 0 6px">Déroulé du match</h3>${timelineHTML(m, false) || `<p class="muted">${+m.butsPour ? "Buteurs non renseignés." : "Aucun but marqué."}</p>`}` : ""}
-  <h3 style="font-size:20px;margin:18px 0 8px;display:flex;justify-content:space-between;align-items:center">Composition ${showCompo ? `<span class="tag t-pri">${esc(c.formation)}</span>` : ""}</h3>
+  <h3 style="font-size:20px;margin:18px 0 8px;display:flex;justify-content:space-between;align-items:center">Composition ${showCompo ? `<span style="display:flex;gap:6px;align-items:center"><span class="tag t-pri">${esc(c.formation)}</span><button class="btn gold sm" onclick="compoDownload('${m.id}')">📥 Télécharger la compo</button></span>` : ""}</h3>
   ${showCompo ? `${c.public === false ? `<p class="banner" style="margin-bottom:10px">Composition cachée : seuls les dirigeants la voient.</p>` : ""}${matchEvents(m).length ? `<p class="muted" style="margin:0 0 8px;font-size:13px">${p ? "Composition en fin de match" : "Composition actuelle"} (après les changements) · <b style="color:#2e7d32">⇄</b> entré en jeu · <b style="color:#c62828">⬇</b> joueur remplacé</p>` : ""}${pitchHTML(lineupNow(m) || c)}
     ${(c.remplacants || []).length ? (() => { const lu = lineupNow(m), mks = (lu && lu.marks) || {}; return `<div style="margin-top:12px"><b>Remplaçants :</b> ${c.remplacants.filter(pById).map(id => mks[id] && mks[id].in ? `<span style="color:#2e7d32;font-weight:600">🔁 ${esc(pName(id))}${mks[id].inMin ? " (" + esc(mks[id].inMin) + "')" : ""}</span>` : esc(pName(id))).join(", ")}</div>`; })() : ""}` : `<p class="muted">La composition n'a pas encore été publiée.</p>`}
   ${p && showCompo && minutesIn(m) ? (() => { const mi = minutesIn(m); const rows = Object.entries(mi).filter(([id]) => pById(id)).sort((a, b) => b[1] - a[1]); return `<h3 style="font-size:20px;margin:18px 0 8px">Temps de jeu <small class="muted" style="font-family:Inter;font-size:13px">(match de ${matchDur(m)} min)</small></h3><div class="wrap"><table class="tbl mins"><tbody>${rows.map(([id, n]) => `<tr><td>${esc(pName(id))}</td><td class="num"><b>${n}'</b></td><td style="width:45%"><div class="bar"><i style="width:${Math.round(n / matchDur(m) * 100)}%"></i></div></td></tr>`).join("")}</tbody></table></div>`; })() : ""}
