@@ -1985,8 +1985,12 @@ const streamOn = m => !!(m.stream && m.stream.actif);
 const streamReplay = m => !!(m.stream && !m.stream.actif && +m.stream.last >= 0);
 
 /* ================= Image de la composition de départ ================= */
-async function compoCanvas(m) {
+async function compoCanvas(m, depart) {
   const c = m.compo; const f = FORMATIONS[c.formation] || FORMATIONS["4-4-2"];
+  const subs = depart ? [] : matchEvents(m).filter(e => e.type === "sub").sort(byMin), outOf = {}, inOf = {}, cards = {};
+  subs.forEach(e => { outOf[e.out] = e; inOf[e.in] = e; });
+  if (!depart) matchEvents(m).forEach(e => { if (e.type === "jaune") (cards[e.playerId] = cards[e.playerId] || { j: 0, r: 0 }).j++; if (e.type === "rouge") (cards[e.playerId] = cards[e.playerId] || { j: 0, r: 0 }).r++; });
+  const avecChg = subs.length > 0, score = !depart && hasScore(m) && (isLive(m) || matchStatus(m) === "termine");
   const W = 1080, H = 1350, cv = document.createElement("canvas"); cv.width = W; cv.height = H; const g = cv.getContext("2d");
   try { await document.fonts.ready; } catch (e) {}
   const F = (w, s, cond) => `${w} ${s}px ${cond ? '"Barlow Condensed", ' : ""}Inter, Arial, sans-serif`;
@@ -1996,11 +2000,11 @@ async function compoCanvas(m) {
   const logo = await loadImg("logo.png");
   // en-tête
   if (logo) g.drawImage(logo, 50, 40, 120, 120);
-  g.fillStyle = "#e8b43a"; g.font = F(800, 30, 1); g.save(); g.letterSpacing = "6px"; g.fillText("COMPOSITION DE DÉPART", 196, 80); g.restore();
-  g.fillStyle = "#fff"; let ts = 66; const titre = `${(S.settings.nom || "AFM").toUpperCase()}  –  ${String(m.adversaire || "").toUpperCase()}`; g.font = F(800, ts, 1); while (g.measureText(titre).width > W - 250 && ts > 34) { ts -= 2; g.font = F(800, ts, 1); } g.fillText(titre, 196, 146);
+  g.fillStyle = "#e8b43a"; g.font = F(800, 30, 1); g.save(); g.letterSpacing = "6px"; g.fillText(avecChg ? "COMPOSITION ET REMPLACEMENTS" : "COMPOSITION DE DÉPART", 196, 80); g.restore();
+  g.fillStyle = "#fff"; let ts = 66; const titre = score ? `${(S.settings.nom || "AFM").toUpperCase()}  ${+m.butsPour || 0} – ${+m.butsContre || 0}  ${String(m.adversaire || "").toUpperCase()}` : `${(S.settings.nom || "AFM").toUpperCase()}  –  ${String(m.adversaire || "").toUpperCase()}`; g.font = F(800, ts, 1); while (g.measureText(titre).width > W - 250 && ts > 34) { ts -= 2; g.font = F(800, ts, 1); } g.fillText(titre, 196, 146);
   g.fillStyle = "rgba(255,255,255,.75)"; const info0 = [m.competition, fmtDay(m.date), m.heure ? m.heure.replace(":", " h ") : "", m.lieu].filter(Boolean).join("  ·  "), info = info0.charAt(0).toUpperCase() + info0.slice(1); let is = 26; g.font = F(600, is); while (g.measureText(info).width > W - 240 && is > 16) { is--; g.font = F(600, is); } g.fillText(info, 196, 190);
   // terrain
-  const px = 60, py = 232, pw = W - 120, ph = 880;
+  const px = 60, py = 232, pw = W - 120, ph = 900;
   g.save(); rr(px, py, pw, ph, 26); g.clip();
   for (let i = 0; i < 10; i++) { g.fillStyle = i % 2 ? "#2f8f45" : "#2a8540"; g.fillRect(px, py + i * ph / 10, pw, ph / 10 + 1); }
   g.strokeStyle = "rgba(255,255,255,.55)"; g.lineWidth = 4;
@@ -2026,23 +2030,34 @@ async function compoCanvas(m) {
     const nm = p ? (p.prenom ? p.prenom[0] + ". " : "") + p.nom : lab; g.font = F(700, 26, 1); const tw = Math.min(210, g.measureText(nm).width + 24);
     rr(cx - tw / 2, cy + R + 8, tw, 38, 10); g.fillStyle = "rgba(10,8,56,.85)"; g.fill();
     g.fillStyle = "#fff"; g.textAlign = "center"; g.fillText(nm.length > 16 ? nm.slice(0, 15) + "…" : nm, cx, cy + R + 36); g.textAlign = "left";
+    if (p && cards[p.id]) { const k = cards[p.id]; let kx = cx + R - 2; if (k.j && !k.r) { g.fillStyle = "#facc15"; rr(kx, cy + 8, 16, 22, 3); g.fill(); } if (k.r) { g.fillStyle = "#dc2626"; rr(kx, cy + 8, 16, 22, 3); g.fill(); } }
+    const o = p && outOf[p.id];
+    if (o) {
+      // badge rouge « sorti » + étiquette verte du joueur entré
+      g.beginPath(); g.arc(cx + R - 4, cy - R + 8, 19, 0, 7); g.fillStyle = "#dc2626"; g.fill(); g.lineWidth = 3; g.strokeStyle = "#fff"; g.stroke();
+      g.fillStyle = "#fff"; g.font = F(800, 22, 1); g.textAlign = "center"; g.fillText("⇄", cx + R - 4, cy - R + 16);
+      let e = o, chain = []; while (e) { const q = pById(e.in); chain.push(`⬆ ${q ? (q.prenom ? q.prenom[0] + ". " : "") + q.nom : "?"}${e.minute ? " " + e.minute + "'" : ""}`); e = outOf[e.in]; if (chain.length > 2) break; }
+      g.font = F(700, 22, 1); const lt = chain.join("  "); const lw = Math.min(260, g.measureText(lt).width + 22);
+      const lx = i === 0 ? cx + R + 14 + lw / 2 : cx, ly = i === 0 ? cy - 16 : cy + R + 52; // gardien : étiquette à droite pour ne pas gêner la défense
+      rr(lx - lw / 2, ly, lw, 32, 9); g.fillStyle = "#16a34a"; g.fill(); g.fillStyle = "#fff"; g.fillText(lt.length > 24 ? lt.slice(0, 23) + "…" : lt, lx, ly + 23); g.textAlign = "left";
+    }
   }
   // banc
   const bench = (c.remplacants || []).filter(pById);
-  let by = py + ph + 50;
+  let by = py + ph + 42;
   g.fillStyle = "#e8b43a"; g.font = F(800, 28, 1); g.save(); g.letterSpacing = "4px"; g.fillText(`REMPLAÇANTS${bench.length ? "" : " : —"}`, 60, by); g.restore();
   g.fillStyle = "#fff"; g.font = F(600, 26);
   let bx = 60; by += 44;
-  for (const id of bench) { const p = pById(id), t = `${p.numero ? p.numero + ". " : ""}${p.prenom ? p.prenom[0] + ". " : ""}${p.nom}`; const w = g.measureText(t).width + 34; if (bx + w > W - 60) { bx = 60; by += 48; } if (by > H - 70) break; rr(bx, by - 30, w, 42, 21); g.fillStyle = "rgba(255,255,255,.12)"; g.fill(); g.fillStyle = "#fff"; g.fillText(t, bx + 17, by); bx += w + 12; }
+  for (const id of bench) { const p = pById(id), e = inOf[id], t = `${e ? "⬆ " : ""}${p.numero ? p.numero + ". " : ""}${p.prenom ? p.prenom[0] + ". " : ""}${p.nom}${e && e.minute ? " (" + e.minute + "')" : ""}`; g.font = F(600, 26); const w = g.measureText(t).width + 34; if (bx + w > W - 60) { bx = 60; by += 50; } if (by > H - 70) break; rr(bx, by - 30, w, 42, 21); g.fillStyle = e ? "#16a34a" : "rgba(255,255,255,.12)"; g.fill(); g.fillStyle = "#fff"; g.fillText(t, bx + 17, by); bx += w + 12; }
   // pied
   g.fillStyle = "#e8b43a"; g.fillRect(0, H - 54, W, 54);
-  g.fillStyle = "#1e1882"; g.font = F(800, 26, 1); g.save(); g.letterSpacing = "3px"; g.fillText(`SYSTÈME ${c.formation}`, 60, H - 18); g.textAlign = "right"; g.fillText("ALLEZ L'AFM ! 💙", W - 60, H - 18); g.restore();
+  g.fillStyle = "#1e1882"; g.font = F(800, 26, 1); g.save(); g.letterSpacing = "3px"; g.fillText(`SYSTÈME ${c.formation}${avecChg ? "  ·  ⇄ = REMPLACÉ" : ""}`, 60, H - 18); g.textAlign = "right"; g.fillText("ALLEZ L'AFM ! 💙", W - 60, H - 18); g.restore();
   return cv;
 }
-async function compoDownload(mid) {
+async function compoDownload(mid, depart) {
   const m = S.matches.find(x => x.id === mid); if (!m || !m.compo || !(m.compo.titulaires || []).length) { toast("Enregistrez d'abord la composition"); return; }
   toast("Préparation de l'image…");
-  const cv = await compoCanvas(m), blob = await new Promise(ok => cv.toBlob(ok, "image/png")), name = `compo-${(S.settings.nom || "AFM").toLowerCase()}-${String(m.adversaire || "match").toLowerCase().replace(/[^a-z0-9]+/gi, "-")}.png`;
+  const cv = await compoCanvas(m, depart), blob = await new Promise(ok => cv.toBlob(ok, "image/png")), name = `compo-${(S.settings.nom || "AFM").toLowerCase()}-${String(m.adversaire || "match").toLowerCase().replace(/[^a-z0-9]+/gi, "-")}.png`;
   if (navigator.canShare) { const fl = new File([blob], name, { type: "image/png" }); if (navigator.canShare({ files: [fl] })) { try { await navigator.share({ files: [fl], title: "Composition de départ" }); return; } catch (e) { if (e.name === "AbortError") return; } } }
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500); toast("Image de la composition téléchargée");
 }
@@ -2130,7 +2145,8 @@ function openMatch(id) {
   ${m.direct ? `<div style="margin:12px 0">${isLive(m) ? `<span class="tag live" style="margin-bottom:6px">● EN DIRECT</span>` : `<b>📹 Vidéo du match</b>`}${liveEmbed(m.direct)}</div>` : ""}
   <p class="muted" style="text-align:center;margin:8px 0 14px">${esc(m.competition || "Match")} · ${fmtDay(m.date)}${m.heure ? " · " + esc(m.heure) : ""}${m.stade ? " · " + esc(m.stade) : ""}</p>
   ${p || isLive(m) ? `<h3 style="font-size:20px;margin:0 0 6px">Déroulé du match</h3>${timelineHTML(m, false) || `<p class="muted">${+m.butsPour ? "Buteurs non renseignés." : "Aucun but marqué."}</p>`}` : ""}
-  <h3 style="font-size:20px;margin:18px 0 8px;display:flex;justify-content:space-between;align-items:center">Composition ${showCompo ? `<span style="display:flex;gap:6px;align-items:center"><span class="tag t-pri">${esc(c.formation)}</span><button class="btn gold sm" onclick="compoDownload('${m.id}')">📥 Télécharger la compo</button></span>` : ""}</h3>
+  <h3 style="font-size:20px;margin:18px 0 8px;display:flex;justify-content:space-between;align-items:center">Composition ${showCompo ? `<span class="tag t-pri">${esc(c.formation)}</span>` : ""}</h3>
+  ${showCompo ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px">${matchEvents(m).some(e => e.type === "sub") ? `<button class="btn gold sm" onclick="compoDownload('${m.id}')">📥 Image avec les remplacements</button><button class="btn ghost sm" onclick="compoDownload('${m.id}',true)">📥 Compo de départ seule</button>` : `<button class="btn gold sm" onclick="compoDownload('${m.id}')">📥 Télécharger la compo (image)</button>`}</div>` : ""}
   ${showCompo ? `${c.public === false ? `<p class="banner" style="margin-bottom:10px">Composition cachée : seuls les dirigeants la voient.</p>` : ""}${matchEvents(m).length ? `<p class="muted" style="margin:0 0 8px;font-size:13px">${p ? "Composition en fin de match" : "Composition actuelle"} (après les changements) · <b style="color:#2e7d32">⇄</b> entré en jeu · <b style="color:#c62828">⬇</b> joueur remplacé</p>` : ""}${pitchHTML(lineupNow(m) || c)}
     ${(c.remplacants || []).length ? (() => { const lu = lineupNow(m), mks = (lu && lu.marks) || {}; return `<div style="margin-top:12px"><b>Remplaçants :</b> ${c.remplacants.filter(pById).map(id => mks[id] && mks[id].in ? `<span style="color:#2e7d32;font-weight:600">🔁 ${esc(pName(id))}${mks[id].inMin ? " (" + esc(mks[id].inMin) + "')" : ""}</span>` : esc(pName(id))).join(", ")}</div>`; })() : ""}` : `<p class="muted">La composition n'a pas encore été publiée.</p>`}
   ${p && showCompo && minutesIn(m) ? (() => { const mi = minutesIn(m); const rows = Object.entries(mi).filter(([id]) => pById(id)).sort((a, b) => b[1] - a[1]); return `<h3 style="font-size:20px;margin:18px 0 8px">Temps de jeu <small class="muted" style="font-family:Inter;font-size:13px">(match de ${matchDur(m)} min)</small></h3><div class="wrap"><table class="tbl mins"><tbody>${rows.map(([id, n]) => `<tr><td>${esc(pName(id))}</td><td class="num"><b>${n}'</b></td><td style="width:45%"><div class="bar"><i style="width:${Math.round(n / matchDur(m) * 100)}%"></i></div></td></tr>`).join("")}</tbody></table></div>`; })() : ""}
