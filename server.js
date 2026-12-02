@@ -219,7 +219,7 @@ async function askClaude(prompt, maxTokens = 1200, timeoutMs = 45000) {
   return (d.content || []).filter(b => b.type === "text").map(b => b.text).join("\n");
 }
 
-const publicUser = u => ({ id: u.id, username: u.username, nom: u.nom || "", role: u.role, playerId: u.playerId || "", telephone: u.telephone || "" });
+const publicUser = u => ({ id: u.id, username: u.username, nom: u.nom || "", role: u.role, playerId: u.playerId || "", telephone: u.telephone || "", photo: u.photo || "" });
 
 /** Normalise un numéro : chiffres seulement, indicatif 223 (Mali) ajouté aux numéros à 8 chiffres. */
 function normalizePhone(input) {
@@ -298,6 +298,10 @@ async function stateFor(user) {
   delete out.boutiqueInfos.id;
   const commandes = await store.all("commandes");
   out.commandes = isStaff(user) ? commandes : commandes.filter(c => c.userId === user.id);
+
+  out.adhesionInfos = (await store.get("settings", "adhesion")) || {}; delete out.adhesionInfos.id;
+  if (user.role === "fan") out.maCarte = carteOut(await ensureCarte(user));
+  if (isStaff(user)) { const fans = (await store.all("users")).filter(u => u.role === "fan"); out.cartes = []; for (const u of fans) out.cartes.push(carteOut(u.carteNo ? u : await ensureCarte(u))); }
 
   if (user.role === "fan") {
     out.matches = out.matches.map(({ convoques, reponses, ...m }) => (m.compo && m.compo.public === false ? { ...m, compo: null } : m));
@@ -484,6 +488,21 @@ const R2 = {
 R2.ok = !!(R2.account && R2.bucket && R2.keyId && R2.secret && /^https:\/\//.test(R2.pub));
 const VIDEO_MAX = 300 * 1024 * 1024;
 const SHOP_PHOTOS = ["photo", "photo2", "photo3", "photo4"];
+// Cartes de supporter : numéro, signature du QR code, statut de membre
+const NIVEAUX = { fan: "Fan", superfan: "Super Fan", vip: "VIP Fan", vvip: "VVIP Fan" };
+const carteSig = id => sign("carte:" + id).replace(/[^A-Za-z0-9]/g, "").slice(0, 12);
+const carteOut = u => ({ userId: u.id, nom: u.nom || u.username, username: u.username, telephone: u.telephone || "", photo: u.photo || "", no: u.carteNo || "", depuis: u.createdAt || "", membre: u.membre || null, demande: u.demande || null, code: u.id + "." + carteSig(u.id) });
+async function ensureCarte(user) {
+  if (user.carteNo) return user;
+  return withLock("cartes", async () => {
+    const fresh = await store.get("users", user.id); if (!fresh) return user;
+    if (fresh.carteNo) return { ...fresh, id: user.id };
+    const max = (await store.all("users")).reduce((m, u) => Math.max(m, +(String(u.carteNo || "").replace(/\D/g, "")) || 0), 0);
+    const { id, ...body } = fresh; body.carteNo = "AFM-S-" + String(max + 1).padStart(4, "0");
+    await store.put("users", user.id, body); return { ...body, id: user.id };
+  });
+}
+const LIVE_RE = /^https:\/\/((www\.|m\.|web\.)?facebook\.com\/|fb\.watch\/|(www\.|m\.)?youtube\.com\/|youtu\.be\/)[^\s<>"']+$/i;
 const YT_RE = /^https:\/\/(www\.|m\.)?(youtube\.com\/(watch\?|shorts\/|live\/)|youtu\.be\/)[^\s<>"']+$/i;
 async function rendreStock(c) {
   if (c.stockRendu) return;
@@ -505,7 +524,18 @@ function r2Presign(method, key, expires = 3600) {
   const sig = crypto.createHmac("sha256", h(h(h(h("AWS4" + R2.secret, day), "auto"), "s3"), "aws4_request")).update(sts).digest("hex");
   return `https://${host}${path}?${qs}&X-Amz-Signature=${sig}`;
 }
-async function r2Delete(key) { if (!R2.ok || !/^joueurs\//.test(key)) return; const r = await fetch(r2Presign("DELETE", key, 300), { method: "DELETE", signal: AbortSignal.timeout(15000) }); if (!r.ok && r.status !== 404) throw new Error("R2 " + r.status); }
+async function r2Delete(key) { if (!R2.ok || !/^(joueurs|galerie|live)\//.test(key)) return; const r = await fetch(r2Presign("DELETE", key, 300), { method: "DELETE", signal: AbortSignal.timeout(15000) }); if (!r.ok && r.status !== 404) throw new Error("R2 " + r.status); }
+
+/* Direct vidéo filmé dans l'application : le téléphone envoie des morceaux de 5 s sur R2,
+   le serveur ne garde que le numéro du dernier morceau (aucune vidéo ne passe par Render). */
+const STREAMS_FINIS = new Set(); // diffusions arrêtées : on ignore les derniers accusés de réception
+const STREAMS = new Map(); // matchId -> { id, ext, mime, last, at, viewers: Map(userId -> ts) }
+const streamKey = (mid, id, n, ext) => `live/${mid}/${id}/${n}.${ext}`;
+const streamUrls = (mid, id, ext, from, count) => { const o = {}; for (let n = from; n < from + count; n++) o[n] = r2Presign("PUT", streamKey(mid, id, n, ext), 3 * 3600); return o; };
+function streamViewers(st) { const t = Date.now() - 25000; let n = 0; for (const [k, v] of st.viewers) { if (v < t) st.viewers.delete(k); else n++; } return n; }
+async function streamDeleteAll(mid, s) {
+  for (let n = 0; n <= (+s.last || 0) + 2; n += 5) await Promise.all([0, 1, 2, 3, 4].map(i => r2Delete(streamKey(mid, s.id, n + i, s.ext)).catch(() => {})));
+}
 
 /* ------------------------------------------------------------------ */
 /* Pages publiques des joueurs (recruteurs)                             */
@@ -578,6 +608,23 @@ section{background:#fff;border-radius:16px;padding:18px;margin-top:18px;box-shad
 </style></head><body><div class="top"><div class="in"><img src="/logo.png" alt=""><div><small>Talents du club</small><b>${escHtml(og.club || "AFM")} · Afrique Football Management</b></div></div></div><div class="wrap">${body}
 <p class="foot">© ${new Date().getFullYear()} ${escHtml(og.club || "AFM")} · <a href="/joueurs">Tous nos talents</a> · <a href="/">Application du club</a></p></div></body></html>`;
 }
+async function cartePage(req, res, code) {
+  const s = (await store.get("settings", "club")) || {}, nom = s.nom || "AFM";
+  const html = (c, body) => { res.writeHead(c, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex" }); res.end(body); };
+  const [uid, sig] = String(code).split(".");
+  const u = validId(uid) && sig && crypto.timingSafeEqual(Buffer.from(carteSig(uid).padEnd(12)), Buffer.from(String(sig).padEnd(12).slice(0, 12))) ? await store.get("users", uid) : null;
+  if (!u || u.role !== "fan") return html(404, publicShell(`Carte invalide — ${nom}`, `<section style="text-align:center"><h2 style="color:#b91c1c">❌ Carte non valide</h2><p>Cette carte de supporter n'existe pas ou a été supprimée.</p></section>`, { club: nom }));
+  const viewer = await currentUser(req); const staff = viewer && isStaff(viewer);
+  const mb = u.membre && (!s.saison || u.membre.saison === s.saison) ? u.membre : null;
+  const body = `<section style="text-align:center;max-width:520px;margin:0 auto"><h2 style="color:#15803d;margin-bottom:4px">✅ Carte valide</h2><p style="margin-top:0;color:#555">Carte de supporter officielle · ${escHtml(nom)}</p>
+  ${staff && u.photo ? `<img src="/media/${escHtml(u.photo)}" alt="" style="width:120px;height:120px;border-radius:50%;object-fit:cover;border:4px solid #e0a526">` : ""}
+  <h1 style="margin:10px 0 4px">${escHtml(u.nom || u.username)}</h1><p style="font-size:20px;margin:0;font-weight:700;letter-spacing:1px">${escHtml(u.carteNo || "")}</p>
+  <p style="margin:14px 0"><span style="display:inline-block;padding:6px 14px;border-radius:20px;font-weight:700;${mb ? ({ fan: "background:#1e1882;color:#fff", superfan: "background:linear-gradient(135deg,#e9edf2,#9aa5b1);color:#1f2937", vip: "background:#e0a526;color:#1e1882", vvip: "background:#111;color:#e0a526;border:2px solid #e0a526" }[mb.niveau] || "background:#1e1882;color:#fff") : "background:#e5e7f5;color:#1e1882"}">${mb ? "⭐ " + escHtml(NIVEAUX[mb.niveau] || "Fan") + " · saison " + escHtml(mb.saison) : "Supporter (carte gratuite)"}</span></p>
+  ${u.membre && !mb ? `<p style="color:#b45309">Carte ${escHtml(NIVEAUX[u.membre.niveau] || "Fan")} de la saison ${escHtml(u.membre.saison)} (pas encore renouvelée pour ${escHtml(s.saison || "cette saison")}).</p>` : ""}
+  <p style="color:#555">Supporter depuis ${u.createdAt ? new Date(u.createdAt).toLocaleDateString("fr-FR", { month: "long", year: "numeric" }) : "—"}</p>
+  ${staff && u.telephone ? `<p>📞 <a href="tel:+${escHtml(u.telephone)}">${escHtml(String(u.telephone).replace(/^223(\d{2})(\d{2})(\d{2})(\d{2})$/, "+223 $1 $2 $3 $4"))}</a></p>` : ""}<p style="font-size:12px;color:#888">Vérifié le ${new Date().toLocaleString("fr-FR", { timeZone: "Africa/Bamako" })}</p></section>`;
+  return html(200, publicShell(`Carte de supporter — ${nom}`, body, { club: nom }));
+}
 async function talentsPage(req, res, id) {
   const s = (await store.get("settings", "club")) || {}, nom = s.nom || "AFM", pres = await getPresentation();
   const players = (await store.all("players")).filter(p => p.profilPublic && p.statut !== "Inactif");
@@ -636,12 +683,19 @@ async function pushHooks(col, old, d, user) {
   }
   if (col === "matches" && old) {
     const pour = +d.butsPour || 0, contre = +d.butsContre || 0, oPour = +old.butsPour || 0, oContre = +old.butsContre || 0;
-    const k = kickoffUtc(d), live = k && Date.now() >= k - 10 * 60000 && Date.now() - k < 150 * 60000 && !old.fin;
+    const k = kickoffUtc(d), live = ((d.debut && !d.fin) || (k && Date.now() >= k - 10 * 60000 && Date.now() - k < 150 * 60000)) && !old.fin;
+    if (!d.fin) {
+      const tag = "match-" + d.id + "-phase";
+      if (d.debut && !old.debut) notify(await usersWhere(() => true), { title: `⏱️ Coup d'envoi : ${nom} – ${d.adversaire}`, body: "Le match commence ! Suivez-le en direct dans l'application.", url: "/#accueil", tag });
+      else if (d.mt && !old.mt && !d.reprise) notify(await usersWhere(() => true), { title: `⏸️ Mi-temps : ${nom} ${pour} - ${contre} ${d.adversaire}`, body: pour > contre ? "On mène à la pause, allez l'AFM !" : pour < contre ? "Il reste 45 minutes pour revenir !" : "Tout reste à faire en 2e mi-temps.", url: "/#accueil", tag });
+      else if (d.reprise && !old.reprise) notify(await usersWhere(() => true), { title: `▶️ Reprise : ${nom} ${pour} - ${contre} ${d.adversaire}`, body: "La 2e mi-temps commence.", url: "/#accueil", tag });
+    }
     if (live && (pour > oPour || contre > oContre)) {
       const g = (d.buts || [])[(d.buts || []).length - 1];
       const p = pour > oPour && g && g.playerId && g.playerId !== "csc" ? await store.get("players", g.playerId) : null;
       notify(await usersWhere(() => true), { title: pour > oPour ? `⚽ BUUUT ${nom} ! ${pour} - ${contre}` : `⚽ But de ${d.adversaire} : ${nom} ${pour} - ${contre}`, body: pour > oPour ? (p ? `${p.prenom} ${p.nom}${g.minute ? " (" + g.minute + "')" : ""}` : "Allez l'AFM !") : "Courage les gars !", url: "/#calendrier", tag: "match-" + d.id });
     }
+    if (d.direct && d.direct !== old.direct && !d.fin) notify(await usersWhere(() => true), { title: `🔴 ${nom} – ${d.adversaire} en vidéo !`, body: "Le match est diffusé en direct : ouvrez l'application pour le regarder.", url: "/#accueil", tag: "match-" + d.id + "-direct" });
     const ev = d.events || [], oev = old.events || [];
     if (live && ev.length > oev.length) {
       const known = new Set(oev.map(e => e.id)); const pn = async id => { const p = id && await store.get("players", id); return p ? p.prenom + " " + p.nom : "?"; };
@@ -835,6 +889,48 @@ async function api(req, res, pathname) {
 
   // ---- Administration et dirigeants ----
 
+  // ---- Photo de profil (carte de supporter) ----
+  if (m === "POST" && seg[0] === "me" && seg[1] === "photo") {
+    if (limited("media:" + user.id, 120, 60 * 60e3)) return fail(res, 429, "Trop d'images envoyées, réessayez plus tard");
+    const b = await readBody(req, 2.2e6);
+    let mediaId = "";
+    if (b.data) { const img = decodeImage(b.data); if (!img) return fail(res, 400, "Image invalide ou trop lourde (1,5 Mo maximum)"); hit("media:" + user.id); mediaId = newId(); await store.putMedia(mediaId, img.mime, img.buf); }
+    const u = await store.get("users", user.id); const { id, ...body } = u; const old = body.photo;
+    body.photo = mediaId; await store.put("users", user.id, body);
+    if (old && old !== mediaId) await store.delMedia(old).catch(() => {});
+    return send(res, 200, { ok: true, photo: mediaId });
+  }
+
+  // ---- Direct vidéo : état de la diffusion (tous les comptes) ----
+  if (m === "GET" && seg[0] === "stream" && validId(seg[1]) && !seg[2]) {
+    const live = STREAMS.get(seg[1]);
+    if (live && Date.now() - live.at < 60000) { live.viewers.set(user.id, Date.now()); return send(res, 200, { actif: true, id: live.id, ext: live.ext, mime: live.mime, last: live.last, base: `${R2.pub}/live/${seg[1]}/${live.id}/`, viewers: streamViewers(live) }); }
+    const mt = await store.get("matches", seg[1]); const st = mt && mt.stream;
+    if (!st || !st.id) return send(res, 200, { actif: false, id: "" });
+    return send(res, 200, { actif: !!st.actif && !!live, coupe: !!st.actif, id: st.id, ext: st.ext, mime: st.mime, last: live ? live.last : (+st.last >= 0 ? +st.last : -1), base: `${R2.pub}/live/${seg[1]}/${st.id}/` });
+  }
+
+  // ---- Cartes : demande d'une carte par le fan ----
+  if (m === "POST" && seg[0] === "cartes" && seg[1] === "demande" && user.role === "fan") {
+    const b = await readBody(req, 4e3);
+    if (b.annuler) {
+      await withLock("cartes", async () => { const u = await store.get("users", user.id); const { id, ...body } = u; if (body.demande && body.demande.statut === "En attente") delete body.demande; await store.put("users", user.id, body); });
+      return send(res, 200, { ok: true });
+    }
+    if (!NIVEAUX[b.niveau]) return fail(res, 400, "Choisissez une carte");
+    if (limited("dem:" + user.id, 10, 60 * 60e3)) return fail(res, 429, "Trop de demandes, réessayez plus tard");
+    const infos = (await store.get("settings", "adhesion")) || {}; const nv = (infos.niveaux || {})[b.niveau] || {};
+    if (nv.actif === false) return fail(res, 400, "Cette carte n'est pas proposée pour le moment");
+    const DEF = { fan: 5000, superfan: 10000, vip: 25000, vvip: 50000 };
+    const MODES = ["Orange Money", "Moov Money", "Wave", "Espèces", "Autre"];
+    const sc = (await store.get("settings", "club")) || {};
+    const dem = { niveau: b.niveau, prix: nv.prix != null && nv.prix !== "" ? +nv.prix : DEF[b.niveau], mode: MODES.includes(b.mode) ? b.mode : "Espèces", reference: clean(b.reference).slice(0, 60), note: clean(b.note).slice(0, 300), saison: sc.saison || "", date: new Date().toISOString(), statut: "En attente" };
+    const r = await withLock("cartes", async () => { const u = await store.get("users", user.id); const { id, ...body } = await ensureCarte({ ...u, id: user.id }); body.demande = dem; await store.put("users", user.id, body); return body; });
+    hit("dem:" + user.id);
+    notify(await staffIds(), { title: `🎫 Demande de carte ${NIVEAUX[dem.niveau]}`, body: `${r.nom || r.username} (${r.carteNo || ""}) · ${dem.prix} ${sc.devise || "FCFA"} · ${dem.mode}${dem.reference ? " · réf. " + dem.reference : ""}`, url: "/#supporters", tag: "dem-" + user.id });
+    return send(res, 200, { ok: true, demande: dem });
+  }
+
   // ---- Boutique : commandes (tous les comptes connectés) ----
   if (m === "POST" && seg[0] === "commandes" && !seg[1]) {
     const infos = (await store.get("settings", "boutique")) || {};
@@ -934,6 +1030,44 @@ async function api(req, res, pathname) {
   }
 
 
+  // Cartes de supporter : adhésion (membre officiel) et informations
+  if (m === "PUT" && seg[0] === "adhesion-infos") {
+    const b = await readBody(req, 2e4);
+    const nv = b.niveaux && typeof b.niveaux === "object" ? b.niveaux : {};
+    const infos = { comment: clean(b.comment).slice(0, 600), niveaux: {} };
+    for (const k of Object.keys(NIVEAUX)) { const x = nv[k] || {}; infos.niveaux[k] = { prix: Math.max(0, Math.round(+x.prix || 0)), avantages: clean(x.avantages).slice(0, 600), actif: x.actif !== false }; }
+    await store.put("settings", "adhesion", infos);
+    return send(res, 200, { ok: true, infos });
+  }
+  if (m === "POST" && seg[0] === "cartes" && validId(seg[1]) && seg[2] === "refuser") {
+    const b = await readBody(req, 4e3);
+    const r = await withLock("cartes", async () => { const u = await store.get("users", seg[1]); if (!u || !u.demande) return null; const { id, ...body } = u; body.demande = { ...body.demande, statut: "Refusée", motif: clean(b.motif).slice(0, 300), traiteLe: new Date().toISOString() }; await store.put("users", seg[1], body); return { ...body, id: seg[1] }; });
+    if (!r) return fail(res, 404, "Demande introuvable");
+    notify([r.id], { title: "🎫 Votre demande de carte", body: `Votre demande n'a pas pu être validée${r.demande.motif ? " : " + r.demande.motif : ""}. Contactez le club.`, url: "/#carte" });
+    return send(res, 200, { ok: true, carte: carteOut(r) });
+  }
+  if (m === "PUT" && seg[0] === "cartes" && validId(seg[1])) {
+    const b = await readBody(req, 4e3);
+    const r = await withLock("cartes", async () => {
+      const u = await store.get("users", seg[1]); if (!u || u.role !== "fan") return null;
+      const { id, ...body } = u; const now = new Date().toISOString();
+      if (body.membre && body.membre.financeId) { await store.del("finances", body.membre.financeId).catch(() => {}); }
+      if (!b.membre) { body.membre = null; }
+      else {
+        const sc = (await store.get("settings", "club")) || {};
+        const MODES = ["Espèces", "Orange Money", "Moov Money", "Wave", "Virement", "Autre", "Gratuit"];
+        const membre = { niveau: NIVEAUX[b.membre.niveau] ? b.membre.niveau : "fan", saison: clean(b.membre.saison).slice(0, 20) || sc.saison || "", montant: Math.max(0, +b.membre.montant || 0), mode: MODES.includes(b.membre.mode) ? b.membre.mode : "Espèces", date: now.slice(0, 10), par: user.nom || user.username };
+        if (membre.montant > 0) { const fid = newId(); await store.put("finances", fid, { date: membre.date, type: "recette", categorie: "Adhésion", montant: membre.montant, libelle: `Carte ${NIVEAUX[membre.niveau]} ${membre.saison} – ${body.nom || body.username} (${body.carteNo || ""}, ${membre.mode})`, playerId: "", createdAt: now, updatedAt: now }); membre.financeId = fid; }
+        body.membre = membre;
+        if (body.demande) delete body.demande;
+      }
+      await store.put("users", seg[1], body); return { ...body, id: seg[1] };
+    });
+    if (!r) return fail(res, 404, "Supporter introuvable");
+    if (r.membre) notify([r.id], { title: `⭐ Vous êtes ${NIVEAUX[r.membre.niveau] || "membre"} !`, body: `Votre carte ${r.carteNo || ""} est maintenant « ${NIVEAUX[r.membre.niveau] || "Membre"} ${r.membre.saison} ». Merci pour votre soutien 💙`, url: "/#carte" });
+    return send(res, 200, { ok: true, carte: carteOut(r) });
+  }
+
   // Boutique : informations (paiement, retrait) et suivi des commandes
   if (m === "PUT" && seg[0] === "boutique-infos") {
     const b = await readBody(req, 2e4);
@@ -987,6 +1121,53 @@ async function api(req, res, pathname) {
       return ok ? send(res, 200, { ok: true }) : fail(res, 404, "Commande introuvable");
     }
   }
+  // Direct vidéo filmé dans l'application (direction)
+  if (m === "POST" && seg[0] === "stream" && validId(seg[1]) && seg[2]) {
+    if (!R2.ok) return fail(res, 400, "Le stockage vidéo (Cloudflare R2) n'est pas configuré sur Render.");
+    const mid = seg[1], b = await readBody(req, 4e3);
+    if (seg[2] === "start") {
+      const mime = String(b.mime || ""); const ext = /mp4/i.test(mime) ? "mp4" : "webm";
+      const id = newId(); const now = new Date().toISOString();
+      const mt = await withLock("matches:" + mid, async () => { const cur = await store.get("matches", mid); if (!cur) return null; const { id: _, ...body } = cur; if (body.stream && body.stream.id && body.stream.id !== id && body.stream.actif) { /* une diffusion précédente est remplacée */ } body.stream = { id, ext, mime: mime.slice(0, 80), actif: true, debut: now, last: -1, par: user.nom || user.username }; await store.put("matches", mid, body); return body; });
+      if (!mt) return fail(res, 404, "Match introuvable");
+      STREAMS.set(mid, { id, ext, mime: mime.slice(0, 80), last: -1, at: Date.now(), viewers: new Map() });
+      const s2 = (await store.get("settings", "club")) || {};
+      notify(await usersWhere(() => true), { title: `🎥 ${s2.nom || "AFM"} – ${mt.adversaire} en direct !`, body: "Le match est filmé en direct dans l'application : venez le regarder.", url: "/#accueil", tag: "match-" + mid + "-stream" });
+      return send(res, 200, { id, ext, urls: streamUrls(mid, id, ext, 0, 40) });
+    }
+    const live = STREAMS.get(mid);
+    if (seg[2] === "urls") {
+      if (!validId(b.id)) return fail(res, 400, "Diffusion inconnue");
+      const ext = live && live.id === b.id ? live.ext : (/mp4/i.test(String(b.mime || "")) ? "mp4" : "webm");
+      const from = Math.max(0, Math.floor(+b.from || 0)), count = Math.max(1, Math.min(60, Math.floor(+b.count || 30)));
+      return send(res, 200, { urls: streamUrls(mid, b.id, ext, from, count) });
+    }
+    if (seg[2] === "ok") {
+      if (!validId(b.id)) return fail(res, 400, "Diffusion inconnue");
+      let st = live;
+      if (STREAMS_FINIS.has(b.id)) { await withLock("matches:" + mid, async () => { const cur = await store.get("matches", mid); if (!cur || !cur.stream || cur.stream.id !== b.id) return; const { id: _, ...body } = cur; if ((+body.stream.last || -1) < Math.floor(+b.n || 0)) { body.stream = { ...body.stream, last: Math.floor(+b.n || 0) }; await store.put("matches", mid, body); } }); return send(res, 200, { ok: true, viewers: 0 }); }
+      if (!st || st.id !== b.id) { st = { id: b.id, ext: /mp4/i.test(String(b.mime || "")) ? "mp4" : "webm", mime: String(b.mime || "").slice(0, 80), last: -1, at: Date.now(), viewers: new Map() }; STREAMS.set(mid, st); }
+      st.last = Math.max(st.last, Math.floor(+b.n || 0)); st.at = Date.now();
+      return send(res, 200, { ok: true, viewers: streamViewers(st) });
+    }
+    if (seg[2] === "stop") {
+      const last = Math.max(live ? live.last : -1, Math.floor(+b.last || -1));
+      if (validId(b.id)) STREAMS_FINIS.add(b.id);
+      await withLock("matches:" + mid, async () => { const cur = await store.get("matches", mid); if (!cur || !cur.stream) return; const { id: _, ...body } = cur; body.stream = { ...body.stream, actif: false, last: Math.max(+body.stream.last || -1, last), finDiffusion: new Date().toISOString() }; await store.put("matches", mid, body); });
+      STREAMS.delete(mid);
+      return send(res, 200, { ok: true });
+    }
+    if (seg[2] === "delete") {
+      const cur = await store.get("matches", mid); if (!cur || !cur.stream) return send(res, 200, { ok: true });
+      const st = { ...cur.stream, last: Math.max(+cur.stream.last || 0, live ? live.last : 0) };
+      await withLock("matches:" + mid, async () => { const c2 = await store.get("matches", mid); if (!c2) return; const { id: _, ...body } = c2; delete body.stream; await store.put("matches", mid, body); });
+      STREAMS.delete(mid);
+      streamDeleteAll(mid, st).catch(e => console.error("Suppression du direct :", e.message));
+      return send(res, 200, { ok: true });
+    }
+    return fail(res, 404, "Action inconnue");
+  }
+
   // Vidéos des joueurs : lien d'envoi direct vers Cloudflare R2
   if (m === "POST" && seg[0] === "videos" && seg[1] === "upload") {
     if (!R2.ok) return fail(res, 503, "Le stockage vidéo n'est pas configuré (variables R2_… sur Render).");
@@ -1165,6 +1346,7 @@ N'invente aucune information (pas de prix, de sponsor ou de joueur non mentionn�
       if (!isObj(b)) return fail(res, 400, "Format invalide");
       const { id, ...data } = b;
       if (data.photo !== undefined && data.photo !== "" && !validId(data.photo)) return fail(res, 400, "Photo invalide");
+      if (seg[1] === "matches" && data.direct !== undefined) { data.direct = String(data.direct || "").trim().slice(0, 400); if (data.direct && !LIVE_RE.test(data.direct)) return fail(res, 400, "Lien du direct invalide : collez le lien d'une vidéo YouTube ou Facebook"); }
       if (seg[1] === "galerie") {
         if (data.videoKey && !/^galerie\/[A-Za-z0-9_-]+\.(mp4|mov|webm|3gp|mkv)$/.test(String(data.videoKey))) return fail(res, 400, "Vidéo invalide");
         data.video = data.videoKey && R2.pub ? `${R2.pub}/${data.videoKey}` : "";
@@ -1173,7 +1355,7 @@ N'invente aucune information (pas de prix, de sponsor ou de joueur non mentionn�
       }
       if (seg[1] === "boutique") for (const k of SHOP_PHOTOS.slice(1)) { if (data[k] && !validId(data[k])) return fail(res, 400, "Photo invalide"); }
       if (seg[1] === "boutique") { data.prix = Math.max(0, +data.prix || 0); data.stock = data.stock === "" || data.stock == null || isNaN(+data.stock) ? "" : Math.max(0, Math.floor(+data.stock)); }
-      if (seg[1] === "matches") await withLock("matches:" + seg[2], async () => { const cur = await store.get("matches", seg[2]); if (cur && cur.reponses) data.reponses = cur.reponses; else delete data.reponses; await store.put("matches", seg[2], data); });
+      if (seg[1] === "matches") await withLock("matches:" + seg[2], async () => { const cur = await store.get("matches", seg[2]); if (cur && cur.reponses) data.reponses = cur.reponses; else delete data.reponses; if (cur && cur.stream) data.stream = cur.stream; else delete data.stream; await store.put("matches", seg[2], data); });
       else await store.put(seg[1], seg[2], data);
       pushHooks(seg[1], old, { ...data, id: seg[2] }, user).catch(e => console.error("Push :", e.message));
       if (old && old.photo && old.photo !== data.photo) await store.delMedia(old.photo).catch(() => {});
@@ -1394,6 +1576,7 @@ const server = http.createServer(async (req, res) => {
       return await api(req, res, pathname);
     }
     if (pathname.startsWith("/media/") && req.method === "GET") return await serveMedia(req, res, pathname.slice(7));
+    if (/^\/carte\/[A-Za-z0-9_-]{1,64}\.[A-Za-z0-9]{1,20}$/.test(pathname) && req.method === "GET") return await cartePage(req, res, pathname.slice(7));
     if ((pathname === "/joueurs" || pathname === "/joueurs/") && req.method === "GET") return await talentsPage(req, res, "");
     if (/^\/joueurs\/[A-Za-z0-9_-]{1,64}$/.test(pathname) && req.method === "GET") return await talentsPage(req, res, pathname.slice(9));
     if (pathname === "/.well-known/assetlinks.json") return send(res, 200, assetLinks(), { "Cache-Control": "no-cache" });
