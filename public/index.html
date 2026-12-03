@@ -1559,18 +1559,17 @@ const QR = (() => {
 
 /* ================= Cartes de supporter ================= */
 const carteUrl = c => `${location.origin}/carte/${c.code}`;
+// Deux cartes seulement : SUPPORTER (gratuite, pour tous) et VIP (attribuée par la direction)
 const CARTES_NIV = [
-  { k: "fan", l: "Fan", def: 5000, cls: "n-fan", ex: "Carte Fan de la saison, notifications des matchs, soutien au club" },
-  { k: "superfan", l: "Super Fan", def: 10000, cls: "n-superfan", ex: "Avantages Fan + réduction à la boutique" },
-  { k: "vip", l: "VIP Fan", def: 25000, cls: "n-vip", ex: "Avantages Super Fan + place réservée en tribune" },
-  { k: "vvip", l: "VVIP Fan", def: 50000, cls: "n-vvip", ex: "Tous les avantages + invitation aux événements du club et rencontre avec l'équipe" }];
-const nivOf = c => membreOk(c) ? (CARTES_NIV.find(n => n.k === c.membre.niveau) || CARTES_NIV[0]) : null;
+  { k: "vip", l: "VIP", def: 0, cls: "n-vip", ex: "Place réservée en tribune, invitations aux événements du club" }];
+const CARTE_VIP = false; // carte unique SUPPORTER pour le moment : passer à true pour réactiver la carte VIP
+const nivOf = c => CARTE_VIP && membreOk(c) ? CARTES_NIV.find(n => n.k === c.membre.niveau) || null : null;
 const nivInfo = k => { const a = S.adhesionInfos || {}, n = CARTES_NIV.find(x => x.k === k), x = (a.niveaux || {})[k] || (k === "fan" && a.prix ? { prix: a.prix, avantages: a.avantages } : {}); return { ...n, prix: x.prix != null && x.prix !== "" ? +x.prix : n.def, avantages: x.avantages || n.ex, actif: x.actif !== false }; };
-const nivTag = c => { const n = nivOf(c); return n ? `<span class="tag nt ${n.cls}">⭐ ${n.l} ${esc(c.membre.saison)}</span>` : c.membre ? `<span class="tag t-grey">${esc((CARTES_NIV.find(x => x.k === c.membre.niveau) || CARTES_NIV[0]).l)} ${esc(c.membre.saison)} (à renouveler)</span>` : `<span class="tag t-pri">Supporter</span>`; };
+const nivTag = c => { if (!CARTE_VIP) return `<span class="tag t-pri">Supporter</span>`; const n = nivOf(c); return n ? `<span class="tag nt ${n.cls}">⭐ VIP ${esc(c.membre.saison)}</span>` : c.membre && c.membre.niveau === "vip" ? `<span class="tag t-grey">VIP ${esc(c.membre.saison)} (à renouveler)</span>` : `<span class="tag t-pri">Supporter</span>`; };
 const membreOk = c => !!(c && c.membre && c.membre.saison === (S.settings.saison || c.membre.saison));
 const initials = n => String(n || "?").trim().split(/\s+/).slice(0, 2).map(x => x[0] || "").join("").toUpperCase();
 const CARTE_TH = {
-  free: { nom: "SUPPORTER", g: ["#5b6472", "#3a414c", "#1f242b"], ink: "#ffffff", sub: "rgba(255,255,255,.72)", acc: "#e8b43a", metal: ["#f3f4f6", "#9ca3af", "#e5e7eb"], line: "rgba(255,255,255,.07)" },
+  free: { nom: "SUPPORTER", g: ["#3b35c9", "#1e1882", "#0a0838"], ink: "#ffffff", sub: "rgba(220,222,255,.8)", acc: "#f2c14e", metal: ["#fbe7a1", "#d79b1e", "#fff0bf"], line: "rgba(255,255,255,.07)" },
   fan: { nom: "FAN", g: ["#3b35c9", "#1e1882", "#0a0838"], ink: "#ffffff", sub: "rgba(220,222,255,.8)", acc: "#f2c14e", metal: ["#fbe7a1", "#d79b1e", "#fff0bf"], line: "rgba(255,255,255,.07)" },
   superfan: { nom: "SUPER FAN", g: ["#fbfcfd", "#cfd6de", "#8b97a5"], ink: "#101828", sub: "rgba(16,24,40,.7)", acc: "#1e1882", metal: ["#ffffff", "#8b97a5", "#eef1f4"], line: "rgba(16,24,40,.08)" },
   vip: { nom: "VIP", g: ["#ffe08a", "#e0a526", "#8a5d05"], ink: "#17124f", sub: "rgba(23,18,79,.75)", acc: "#17124f", metal: ["#fff3c4", "#b8860b", "#ffe9a0"], line: "rgba(80,50,0,.10)" },
@@ -1622,7 +1621,8 @@ async function carteCanvas(c, scale = 2) {
   const lab = (t, v, x, y) => { g.fillStyle = T.sub; g.font = F(700, 13); g.save(); g.letterSpacing = "2px"; g.fillText(t, x, y); g.restore(); g.fillStyle = T.ink; g.font = F(700, 24, 1); g.fillText(v, x, y + 30); };
   const depuis = c.depuis ? new Date(c.depuis).toLocaleDateString("fr-FR", { month: "2-digit", year: "numeric" }) : "—";
   lab("MEMBRE DEPUIS", depuis, tx, 318); lab("SAISON", (nv ? c.membre.saison : S.settings.saison) || "—", tx + 190, 318);
-  lab("STATUT", nv ? "CARTE " + nv.l.toUpperCase() : "SUPPORTER", tx, 388);
+  lab("NIVEAU", nv ? nv.l.toUpperCase() : "SUPPORTER", tx, 388);
+  { const idt = String(c.username || ""); g.fillStyle = T.sub; g.font = F(700, 13); g.save(); g.letterSpacing = "2px"; g.fillText("IDENTIFIANT", tx + 190, 388); g.restore(); let fs = 24; g.font = F(700, fs, 1); while (g.measureText(idt).width > 200 && fs > 14) { fs--; g.font = F(700, fs, 1); } g.fillStyle = T.ink; g.fillText(idt, tx + 190, 418); }
   // QR + hologramme
   const M = QR.encode(carteUrl(c)), n = M.length, qs = 196, qx = W - qs - 48, qy = 168, cell = (qs - 20) / n;
   g.save(); g.shadowColor = "rgba(0,0,0,.25)"; g.shadowBlur = 14; rr(qx, qy, qs, qs, 16); g.fillStyle = "#fff"; g.fill(); g.restore();
@@ -1693,83 +1693,84 @@ async function annulerDemande() {
   try { await api("POST", "cartes/demande", { annuler: true }); S.maCarte.demande = null; render(); toast("Demande annulée"); } catch (e) { apiErr(e); }
 }
 function adhesionBox(c) {
-  const a = S.adhesionInfos || {}, n = nivOf(c);
-  return `<div class="card" style="margin-top:6px"><h3 style="margin-top:0">${n ? `⭐ Vous êtes ${n.l} pour la saison ${esc(c.membre.saison)}` : "⭐ Choisissez votre carte de la saison"}</h3>
-  <p class="muted" style="margin:0 0 12px">${n ? "Merci pour votre soutien au club 💙 Vous pouvez passer à un niveau supérieur à tout moment." : "Votre carte gratuite de supporter est déjà active. Pour plus d'avantages et pour soutenir le club, prenez une carte de la saison :"}</p>
-  ${offresHTML(n ? n.k : "", !(c.demande && c.demande.statut === "En attente"))}${a.comment ? `<p style="white-space:pre-line;margin:12px 0 0"><b>Comment l'obtenir :</b> ${esc(a.comment)}</p>` : `<p class="muted" style="margin:12px 0 0;font-size:13px">Contactez le club pour payer votre carte : la direction l'active ensuite dans l'application.</p>`}
-  ${c.no ? `<small class="muted">Donnez votre numéro <b>${esc(c.no)}</b> au moment du paiement.</small>` : ""}</div>`;
+  if (!CARTE_VIP) return "";
+  const n = nivOf(c), v = nivInfo("vip");
+  return `<div class="card" style="margin-top:6px"><h3 style="margin-top:0">${n ? `⭐ Vous avez la carte VIP · saison ${esc(c.membre.saison)}` : "Votre carte SUPPORTER"}</h3>
+  <p class="muted" style="margin:0 0 12px">${n ? "Merci pour votre soutien au club 💙" : "Votre carte SUPPORTER est gratuite et déjà active."}</p>
+  ${v.actif ? `<div class="offre n-vip${n ? " on" : ""}"><b>Carte VIP</b><p>${esc(v.avantages)}</p><small>Attribuée par la direction du club.</small>${n ? `<span class="tag t-green">✓ Votre carte</span>` : ""}</div>` : ""}</div>`;
 }
 function vCarte() {
   const c = S.maCarte; if (!c) return `<div class="card">${empty("Carte indisponible", "card")}</div>`;
-  return `<div class="top"><div><h1>Ma carte de supporter</h1><p>Présentez-la au stade ou lors des événements du club : le QR code permet de la vérifier.</p></div></div>
+  return `<div class="top"><div><h1>Ma carte de supporter</h1><p>Carte gratuite · présentez-la au stade ou lors des événements du club : le QR code permet de la vérifier.</p></div></div>
   <div style="display:grid;gap:16px;max-width:560px">${carteHTML(c)}
-  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn gold" onclick="carteDownload(null,true)">📥 Télécharger / partager</button><button class="btn ghost" onclick="cartePhoto()">📷 ${c.photo ? "Changer ma photo" : "Ajouter ma photo"}</button>${c.photo ? `<button class="btn ghost" onclick="cartePhoto(true)">Retirer la photo</button>` : ""}</div>
-  ${!c.photo ? `<p class="banner" style="margin:0">Ajoutez une photo de vous (visage bien visible) pour personnaliser votre carte.</p>` : ""}
-  ${demandeBox(c)}${adhesionBox(c)}</div>`;
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn gold" onclick="carteDownload(null,true)">📥 Télécharger / partager</button><button class="btn ghost" onclick="cartePhoto()">📷 ${c.photo ? "Changer ma photo d'identité" : "Ajouter ma photo d'identité"}</button>${c.photo ? `<button class="btn ghost" onclick="cartePhoto(true)">Retirer la photo</button>` : ""}</div>
+  ${!c.photo ? `<p class="banner" style="margin:0">Ajoutez une <b>photo d'identité</b> : visage de face, bien éclairé, sur un fond clair. Elle permet de vérifier que la carte est bien la vôtre.</p>` : ""}
+  <p class="muted" style="margin:0;font-size:13px">Identifiant de connexion inscrit sur la carte : <b>${esc(c.username || "")}</b> · N° ${esc(c.no || "")}</p>
+  ${adhesionBox(c)}</div>`;
 }
-/* --- Direction : supporters et adhésions --- */
+/* --- Direction : supporters et cartes (gratuites) --- */
 UI.cSearch = UI.cSearch || ""; UI.cFilter = UI.cFilter || "tous";
 function vCartes() {
   const all = [...(S.cartes || [])].sort((a, b) => String(a.no).localeCompare(String(b.no)));
   const q = UI.cSearch.toLowerCase();
-  const list = all.filter(c => (UI.cFilter === "membres" ? membreOk(c) : UI.cFilter === "nonmembres" ? !membreOk(c) : true) && (!q || `${c.nom} ${c.no} ${c.telephone} ${c.username}`.toLowerCase().includes(q)));
-  const mbs = all.filter(membreOk), recette = mbs.reduce((t, c) => t + (+c.membre.montant || 0), 0), a = S.adhesionInfos || {};
+  const list = all.filter(c => (UI.cFilter === "membres" ? !!nivOf(c) : UI.cFilter === "nonmembres" ? !nivOf(c) : UI.cFilter === "sansphoto" ? !c.photo : true) && (!q || `${c.nom} ${c.no} ${c.telephone} ${c.username}`.toLowerCase().includes(q)));
+  const mbs = all.filter(membreOk), a = S.adhesionInfos || {};
   const cnt = k => mbs.filter(c => (c.membre.niveau || "fan") === k).length;
-  const dems = all.filter(c => c.demande && c.demande.statut === "En attente").sort((x, y) => String(x.demande.date).localeCompare(String(y.demande.date)));
-  return head("Supporters et cartes", "Chaque fan inscrit reçoit une carte avec QR code. Enregistrez ici les adhésions des membres officiels.", "") +
-  `<div class="grid kpis" style="margin-bottom:14px"><div class="card kpi accent"><div class="lab">Supporters inscrits</div><div class="val">${all.length}</div><div class="sub">cartes de supporter</div></div><div class="card kpi"><div class="lab">Cartes payées</div><div class="val">${mbs.length}</div><div class="sub">${CARTES_NIV.map(n => `${n.l} : ${cnt(n.k)}`).join(" · ")}</div></div><div class="card kpi"><div class="lab" style="display:flex;justify-content:space-between;align-items:center">Adhésions encaissées ${eyeBtn()}</div><div class="val" style="font-size:24px">${mmask(recette)}</div><div class="sub">ajoutées aux finances</div></div></div>
-  ${dems.length ? `<div class="card" style="margin-bottom:14px;border-left:4px solid var(--gold)"><h3 style="margin-top:0">🎫 Demandes de carte à valider (${dems.length})</h3><p class="muted" style="margin:-4px 0 10px;font-size:13px">Vérifiez que l'argent est bien arrivé (SMS Orange Money, Moov, Wave… ou espèces reçues) avant de valider.</p>
-    <div style="display:grid;gap:10px">${dems.map(c => { const d = c.demande, n = CARTES_NIV.find(x => x.k === d.niveau) || CARTES_NIV[0]; return `<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px;border-radius:12px;background:var(--bg,#f4f5fa)"><div class="fc-mini">${c.photo ? `<img src="/media/${esc(c.photo)}" alt="">` : esc(initials(c.nom))}</div>
-      <div style="flex:1;min-width:200px"><b>${esc(c.nom)}</b> <small class="muted">${esc(c.no)}${c.telephone ? ` · <a href="tel:+${esc(c.telephone)}">${esc(fmtPhone(c.telephone))}</a>` : ""}</small><br><span class="tag nt ${n.cls}">${n.l}</span> <b>${money(d.prix)}</b> · ${esc(d.mode)}${d.reference ? ` · réf. <b>${esc(d.reference)}</b>` : ""}<br><small class="muted">${fmtDate(d.date)} · ${ago(d.date)}${d.note ? ` · « ${esc(d.note)} »` : ""}</small></div>
-      <div style="display:flex;gap:6px"><button class="btn ok sm" onclick="validerDemande('${c.userId}')">✅ Paiement reçu, valider</button><button class="btn ghost sm" onclick="refuserDemande('${c.userId}')">Refuser</button></div></div>`; }).join("")}</div></div>` : ""}
-  <div class="toolbar"><input class="input" placeholder="Rechercher un nom, un n° de carte, un téléphone…" value="${esc(UI.cSearch)}" oninput="UI.cSearch=this.value;clearTimeout(window._cs);window._cs=setTimeout(()=>{render();const i=document.querySelector('.toolbar input');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},250)" style="max-width:340px">
-  <div class="seg">${[["tous", "Tous"], ["membres", "Cartes payées"], ["nonmembres", "Gratuites"]].map(([k, l]) => `<button class="${UI.cFilter === k ? "on" : ""}" onclick="UI.cFilter='${k}';render()">${l}</button>`).join("")}</div></div>
-  <div class="card wrap">${list.length ? `<table class="tbl"><thead><tr><th>Supporter</th><th>N° de carte</th><th class="hide-m">Téléphone</th><th>Statut</th><th></th></tr></thead><tbody>${list.map(c => `<tr><td><div style="display:flex;align-items:center;gap:10px"><div class="fc-mini">${c.photo ? `<img src="/media/${esc(c.photo)}" alt="">` : esc(initials(c.nom))}</div><b>${esc(c.nom)}</b></div></td><td>${esc(c.no || "—")}</td><td class="hide-m">${c.telephone ? `<a href="tel:${esc(c.telephone)}">${esc(fmtPhone(c.telephone))}</a>` : "—"}</td>
-    <td>${nivTag(c)}</td>
-    <td style="white-space:nowrap"><button class="btn ghost sm" onclick="openCarteStaff('${c.userId}')">🎫 Carte</button> <button class="btn gold sm" onclick="openAdhesion('${c.userId}')">⭐ ${membreOk(c) ? "Changer" : "Vendre une carte"}</button>${membreOk(c) ? ` <button class="btn ghost sm" onclick="retirerAdhesion('${c.userId}')">Retirer</button>` : ""}</td></tr>`).join("")}</tbody></table>` : empty(all.length ? "Aucun supporter ne correspond." : "Aucun fan inscrit pour l'instant. Partagez le lien de l'application pour que les supporters créent leur compte.", "card")}</div>
-  <form class="card" style="margin-top:16px" onsubmit="event.preventDefault();saveAdhesionInfos(this)"><h3 style="margin-top:0">Les cartes de la saison (prix et avantages affichés aux fans)</h3>
-    <div class="offres">${CARTES_NIV.map(n => { const x = nivInfo(n.k); return `<div class="offre ${n.cls}"><b>${n.l}</b><label style="font-size:12px;font-weight:600">Prix (${esc(S.settings.devise || "FCFA")})<input class="input" type="number" min="0" name="prix_${n.k}" value="${x.prix}"></label><label style="font-size:12px;font-weight:600">Avantages<textarea class="input" name="av_${n.k}" rows="4" maxlength="600">${esc(x.avantages)}</textarea></label><label style="display:flex;gap:6px;align-items:center;font-size:12px"><input type="checkbox" name="on_${n.k}" style="width:auto" ${x.actif ? "checked" : ""}> Proposée aux fans</label></div>`; }).join("")}</div>
-    <div style="margin-top:12px">${field("Comment payer sa carte", `<textarea class="input" name="comment" rows="2" maxlength="600" placeholder="Ex. Orange Money au 76… ou en espèces au terrain, en donnant votre n° de carte.">${esc(a.comment || "")}</textarea>`)}</div>
-    <div style="margin-top:10px"><button class="btn">Enregistrer</button></div><p class="muted" style="font-size:13px;margin-bottom:0">💡 Pour vérifier une carte au stade : scannez son QR code avec l'appareil photo de votre téléphone. Une page indique si la carte est valide et son niveau ; connecté en tant que direction, vous voyez aussi la photo du supporter.</p></form>`;
+  const dems = all.filter(c => c.demande && c.demande.statut === "En attente");
+  return head("Supporters et cartes", `Carte SUPPORTER gratuite pour tous les fans inscrits, avec photo d'identité, identifiant et QR code.${CARTE_VIP ? " Attribuez la carte VIP aux personnes de votre choix." : ""}`, "") +
+  `<div class="grid kpis" style="margin-bottom:14px"><div class="card kpi accent"><div class="lab">Supporters inscrits</div><div class="val">${all.length}</div><div class="sub">cartes gratuites</div></div><div class="card kpi"><div class="lab">Avec photo d'identité</div><div class="val">${all.filter(c => c.photo).length}</div><div class="sub">${all.filter(c => !c.photo).length} sans photo</div></div>${CARTE_VIP ? `<div class="card kpi"><div class="lab">Cartes VIP</div><div class="val">${cnt("vip")}</div><div class="sub">saison ${esc(S.settings.saison || "")}</div></div>` : ""}</div>
+  ${dems.length ? `<div class="card" style="margin-bottom:14px;border-left:4px solid var(--gold)"><h3 style="margin-top:0">🎫 Demandes de niveau (${dems.length})</h3><div style="display:grid;gap:10px">${dems.map(c => { const n = CARTES_NIV.find(x => x.k === c.demande.niveau) || CARTES_NIV[0]; return `<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><b>${esc(c.nom)}</b> <span class="tag nt ${n.cls}">${n.l}</span><span style="flex:1"></span><button class="btn ok sm" onclick="validerDemande('${c.userId}')">✅ Attribuer</button><button class="btn ghost sm" onclick="refuserDemande('${c.userId}')">Refuser</button></div>`; }).join("")}</div></div>` : ""}
+  <div class="toolbar"><input class="input" placeholder="Rechercher un nom, un identifiant, un n° de carte…" value="${esc(UI.cSearch)}" oninput="UI.cSearch=this.value;clearTimeout(window._cs);window._cs=setTimeout(()=>{render();const i=document.querySelector('.toolbar input');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},250)" style="max-width:340px">
+  <div class="seg">${(CARTE_VIP ? [["tous", "Tous"], ["membres", "VIP"], ["nonmembres", "Supporters"], ["sansphoto", "Sans photo"]] : [["tous", "Tous"], ["sansphoto", "Sans photo"]]).map(([k, l]) => `<button class="${UI.cFilter === k ? "on" : ""}" onclick="UI.cFilter='${k}';render()">${l}</button>`).join("")}</div></div>
+  <div class="card wrap">${list.length ? `<table class="tbl"><thead><tr><th>Supporter</th><th>Identifiant</th><th>N° de carte</th><th class="hide-m">Téléphone</th>${CARTE_VIP ? "<th>Niveau</th>" : ""}<th></th></tr></thead><tbody>${list.map(c => `<tr><td><div style="display:flex;align-items:center;gap:10px"><div class="fc-mini" style="cursor:pointer" title="Photo d'identité" onclick="staffPhoto('${c.userId}')">${c.photo ? `<img src="/media/${esc(c.photo)}" alt="">` : "📷"}</div><b>${esc(c.nom)}</b></div></td><td><code>${esc(c.username || "")}</code></td><td>${esc(c.no || "—")}</td><td class="hide-m">${c.telephone ? `<a href="tel:${esc(c.telephone)}">${esc(fmtPhone(c.telephone))}</a>` : "—"}</td>
+    ${CARTE_VIP ? `<td>${nivTag(c)}</td>` : ""}
+    <td style="white-space:nowrap"><button class="btn ghost sm" onclick="staffPhoto('${c.userId}')">📷 ${c.photo ? "Photo" : "Ajouter photo"}</button> <button class="btn ghost sm" onclick="openCarteStaff('${c.userId}')">🎫 Carte</button> ${!CARTE_VIP ? "" : nivOf(c) ? `<button class="btn ghost sm" onclick="retirerAdhesion('${c.userId}')">Retirer VIP</button>` : `<button class="btn gold sm" onclick="openAdhesion('${c.userId}')">⭐ Passer en VIP</button>`}</td></tr>`).join("")}</tbody></table>` : empty(all.length ? "Aucun supporter ne correspond." : "Aucun fan inscrit pour l'instant. Partagez le lien de l'application pour que les supporters créent leur compte.", "card")}</div>
+  ${CARTE_VIP ? `<form class="card" style="margin-top:16px" onsubmit="event.preventDefault();saveAdhesionInfos(this)"><h3 style="margin-top:0">Avantages de la carte VIP (affichés aux fans)</h3>
+    <div class="offres">${CARTES_NIV.map(n => { const x = nivInfo(n.k); return `<div class="offre ${n.cls}"><b>${n.l}</b><label style="font-size:12px;font-weight:600">Avantages<textarea class="input" name="av_${n.k}" rows="4" maxlength="600">${esc(x.avantages)}</textarea></label><label style="display:flex;gap:6px;align-items:center;font-size:12px"><input type="checkbox" name="on_${n.k}" style="width:auto" ${x.actif ? "checked" : ""}> Affiché aux fans</label></div>`; }).join("")}</div>
+    <div style="margin-top:10px"><button class="btn">Enregistrer</button></div><p class="muted" style="font-size:13px;margin-bottom:0">💡 Pour vérifier une carte au stade : scannez son QR code avec l'appareil photo de votre téléphone. Une page indique si la carte est valide et si elle est SUPPORTER ou VIP ; connecté en tant que direction, vous voyez aussi la photo d'identité et l'identifiant du supporter.</p></form>` : `<p class="muted" style="font-size:13px;margin-top:14px">💡 Pour vérifier une carte au stade : scannez son QR code avec l'appareil photo de votre téléphone. Une page indique si la carte est valide ; connecté en tant que direction, vous voyez aussi la photo d'identité et l'identifiant du supporter.</p>`}`;
+}
+function staffPhoto(id) {
+  const c = (S.cartes || []).find(x => x.userId === id); if (!c) return;
+  const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*";
+  inp.onchange = async () => { const f = inp.files[0]; if (!f) return; toast("Envoi de la photo d'identité…"); try { const data = await compressImage(f, 700); const r = await api("PUT", `cartes/${id}/photo`, { data }); const i = S.cartes.findIndex(x => x.userId === id); if (i >= 0) S.cartes[i] = r.carte; bumpVersion(); render(); toast(`Photo d'identité de ${c.nom} enregistrée ✅`); } catch (e) { apiErr(e); } };
+  inp.click();
 }
 function openCarteStaff(id) {
   const c = (S.cartes || []).find(x => x.userId === id); if (!c) return;
   $("#modal").innerHTML = `<header><h2>Carte de ${esc(c.nom)}</h2><button class="icon-btn" onclick="closeModal()">${I.x}</button></header><div class="body" style="display:block">${carteHTML(c)}</div>
-  <footer><button class="btn ghost" onclick="window.open('${esc(carteUrl(c))}','_blank')">Page de vérification</button><button class="btn gold" onclick="carteDownload((S.cartes||[]).find(x=>x.userId==='${id}'))">📥 Télécharger</button></footer>`;
+  <footer><button class="btn ghost" onclick="closeModal();staffPhoto('${id}')">📷 Photo d'identité</button><button class="btn ghost" onclick="window.open('${esc(carteUrl(c))}','_blank')">Page de vérification</button><button class="btn gold" onclick="carteDownload((S.cartes||[]).find(x=>x.userId==='${id}'))">📥 Télécharger</button></footer>`;
   $("#ov").classList.add("open");
 }
 function openAdhesion(id) {
-  const c = (S.cartes || []).find(x => x.userId === id); if (!c) return; const cur = nivOf(c);
-  const first = cur ? cur.k : (CARTES_NIV.find(n => nivInfo(n.k).actif) || CARTES_NIV[0]).k;
-  $("#modal").innerHTML = `<form onsubmit="event.preventDefault();saveAdhesion('${id}',this)"><header><h2>⭐ Carte de ${esc(c.nom)}</h2><button type="button" class="icon-btn" onclick="closeModal()">${I.x}</button></header><div class="body">
-    <div class="full"><div class="flabel" style="margin-bottom:6px">Type de carte</div><div class="offres pick">${CARTES_NIV.map(n => { const x = nivInfo(n.k); return `<label class="offre ${n.cls}"><input type="radio" name="niveau" value="${n.k}" ${n.k === first ? "checked" : ""} onchange="this.form.montant.value=${x.prix}"><b>${n.l}</b><span class="px">${money(x.prix)}</span></label>`; }).join("")}</div></div>
-    ${field("Saison", inp("saison", S.settings.saison || "", "text", 'required maxlength="20"'))}${field(`Montant payé (${esc(S.settings.devise || "FCFA")})`, inp("montant", nivInfo(first).prix, "number", 'min="0"'))}
-    ${field("Mode de paiement", `<select class="input" name="mode">${opt(["Espèces", "Orange Money", "Moov Money", "Wave", "Virement", "Autre", "Gratuit"], "Espèces")}</select>`, true)}
-    <p class="full muted" style="margin:0;font-size:13px">Le montant est ajouté automatiquement aux finances (catégorie Adhésion). Le fan reçoit une notification et sa carte prend la couleur de son niveau.${cur ? " L'ancienne carte de la saison est remplacée (son montant est retiré des finances)." : ""}</p></div>
-    <footer><button type="button" class="btn ghost" onclick="closeModal()">Annuler</button><button class="btn gold">Enregistrer la carte</button></footer></form>`;
+  const c = (S.cartes || []).find(x => x.userId === id); if (!c) return;
+  $("#modal").innerHTML = `<form onsubmit="event.preventDefault();saveAdhesion('${id}',this)"><header><h2>⭐ Carte VIP pour ${esc(c.nom)}</h2><button type="button" class="icon-btn" onclick="closeModal()">${I.x}</button></header><div class="body">
+    <input type="hidden" name="niveau" value="vip">
+    <div class="full offre n-vip" style="flex-direction:row;align-items:center;gap:10px"><b style="font-size:18px">VIP</b><span>Carte dorée · gratuite</span></div>
+    ${field("Saison", inp("saison", S.settings.saison || "", "text", 'required maxlength="20"'), true)}
+    <p class="full muted" style="margin:0;font-size:13px">Le fan reçoit une notification et sa carte SUPPORTER devient une carte VIP dorée. Rien n'est ajouté aux finances.</p></div>
+    <footer><button type="button" class="btn ghost" onclick="closeModal()">Annuler</button><button class="btn gold">Donner la carte VIP</button></footer></form>`;
   $("#ov").classList.add("open");
 }
 async function saveAdhesion(id, f) {
   const d = Object.fromEntries(new FormData(f).entries());
-  try { const r = await api("PUT", "cartes/" + id, { membre: d }); const i = S.cartes.findIndex(x => x.userId === id); if (i >= 0) S.cartes[i] = r.carte; closeModal(); bumpVersion(); render(); toast("Carte enregistrée ⭐"); } catch (e) { apiErr(e); }
+  try { const r = await api("PUT", "cartes/" + id, { membre: { ...d, montant: 0, mode: "Gratuit" } }); const i = S.cartes.findIndex(x => x.userId === id); if (i >= 0) S.cartes[i] = r.carte; closeModal(); bumpVersion(); render(); toast("Carte VIP attribuée ⭐"); } catch (e) { apiErr(e); }
 }
 async function validerDemande(id) {
   const c = (S.cartes || []).find(x => x.userId === id); if (!c || !c.demande) return; const d = c.demande, n = CARTES_NIV.find(x => x.k === d.niveau) || CARTES_NIV[0];
-  if (!confirm(`Valider la carte ${n.l} de ${c.nom} pour ${(+d.prix || 0).toLocaleString("fr-FR")} ${S.settings.devise || "FCFA"} (${d.mode}) ?\n\nConfirmez seulement si l'argent est bien reçu.`)) return;
-  const mode = ["Espèces", "Orange Money", "Moov Money", "Wave", "Virement", "Autre"].includes(d.mode) ? d.mode : "Autre";
-  try { const r = await api("PUT", "cartes/" + id, { membre: { niveau: d.niveau, saison: d.saison || S.settings.saison, montant: d.prix, mode } }); const i = S.cartes.findIndex(x => x.userId === id); if (i >= 0) S.cartes[i] = r.carte; bumpVersion(); render(); toast(`Carte ${n.l} activée ⭐`); } catch (e) { apiErr(e); }
+  if (!confirm(`Attribuer gratuitement le niveau ${n.l} à ${c.nom} ?`)) return;
+  try { const r = await api("PUT", "cartes/" + id, { membre: { niveau: d.niveau, saison: d.saison || S.settings.saison, montant: 0, mode: "Gratuit" } }); const i = S.cartes.findIndex(x => x.userId === id); if (i >= 0) S.cartes[i] = r.carte; bumpVersion(); render(); toast(`Niveau ${n.l} attribué ⭐`); } catch (e) { apiErr(e); }
 }
 async function refuserDemande(id) {
-  const motif = prompt("Motif du refus (il sera envoyé au fan) :", "Paiement non reçu"); if (motif === null) return;
+  const motif = prompt("Motif (il sera envoyé au fan) :", ""); if (motif === null) return;
   try { const r = await api("POST", `cartes/${id}/refuser`, { motif }); const i = S.cartes.findIndex(x => x.userId === id); if (i >= 0) S.cartes[i] = r.carte; bumpVersion(); render(); toast("Demande refusée, le fan est prévenu"); } catch (e) { apiErr(e); }
 }
 async function retirerAdhesion(id) {
-  if (!confirm("Retirer l'adhésion de ce supporter ? La recette correspondante sera retirée des finances.")) return;
-  try { const r = await api("PUT", "cartes/" + id, { membre: null }); const i = S.cartes.findIndex(x => x.userId === id); if (i >= 0) S.cartes[i] = r.carte; bumpVersion(); render(); toast("Adhésion retirée"); } catch (e) { apiErr(e); }
+  if (!confirm("Retirer la carte VIP ? Le fan garde sa carte SUPPORTER gratuite.")) return;
+  try { const r = await api("PUT", "cartes/" + id, { membre: null }); const i = S.cartes.findIndex(x => x.userId === id); if (i >= 0) S.cartes[i] = r.carte; bumpVersion(); render(); toast("Carte VIP retirée"); } catch (e) { apiErr(e); }
 }
 async function saveAdhesionInfos(f) {
-  const fd = new FormData(f); const d = { comment: fd.get("comment"), niveaux: {} };
-  CARTES_NIV.forEach(n => d.niveaux[n.k] = { prix: fd.get("prix_" + n.k), avantages: fd.get("av_" + n.k), actif: fd.has("on_" + n.k) });
+  const fd = new FormData(f); const d = { comment: "", niveaux: {} };
+  CARTES_NIV.forEach(n => d.niveaux[n.k] = { prix: 0, avantages: fd.get("av_" + n.k), actif: fd.has("on_" + n.k) });
   try { const r = await api("PUT", "adhesion-infos", d); S.adhesionInfos = r.infos; bumpVersion(); render(); toast("Informations enregistrées"); } catch (e) { apiErr(e); }
 }
 
@@ -3514,7 +3515,7 @@ function vFHome() {
   const ann = sortedAnn().slice(0, 3); const b = bilan();
   const gal = [...S.galerie].sort((a, c) => (c.date || "").localeCompare(a.date || "")).slice(0, 6); window._galHome = gal;
   const tro = S.trophees.filter(x => x.rang === "Vainqueur").length;
-  return liveCards() + (S.maCarte ? `<div class="card" style="display:flex;align-items:center;gap:12px;margin-bottom:16px;cursor:pointer;border-left:4px solid var(--gold)" onclick="location.hash='#carte'"><span style="font-size:30px">🎫</span><div style="flex:1"><b>Ma carte de supporter</b><br><small class="muted">${esc(S.maCarte.no)} · ${nivOf(S.maCarte) ? "⭐ Carte " + nivOf(S.maCarte).l : "Téléchargez-la ou passez Fan, Super Fan, VIP ou VVIP"}</small></div><b style="color:var(--pri)">›</b></div>` : "") + `<div class="hero"><img src="logo.png" alt=""><div><h1>${PREVIEW ? "Bienvenue, supporter !" : "Bienvenue " + esc((ME.nom || "").split(" ")[0]) + " !"}</h1><p>Espace fans · ${nom} · Saison ${esc(S.settings.saison || "")}</p></div></div>
+  return liveCards() + (S.maCarte ? `<div class="card" style="display:flex;align-items:center;gap:12px;margin-bottom:16px;cursor:pointer;border-left:4px solid var(--gold)" onclick="location.hash='#carte'"><span style="font-size:30px">🎫</span><div style="flex:1"><b>Ma carte de supporter</b><br><small class="muted">${esc(S.maCarte.no)} · ${nivOf(S.maCarte) ? "⭐ Carte VIP" : "Carte SUPPORTER gratuite · ajoutez votre photo d'identité"}</small></div><b style="color:var(--pri)">›</b></div>` : "") + `<div class="hero"><img src="logo.png" alt=""><div><h1>${PREVIEW ? "Bienvenue, supporter !" : "Bienvenue " + esc((ME.nom || "").split(" ")[0]) + " !"}</h1><p>Espace fans · ${nom} · Saison ${esc(S.settings.saison || "")}</p></div></div>
   <div class="grid kpis" style="margin-bottom:16px">
     <div class="card kpi accent"><div class="lab">Bilan de la saison</div><div class="val">${b.V}<span style="font-size:20px;opacity:.7"> V </span>${b.N}<span style="font-size:20px;opacity:.7"> N </span>${b.D}<span style="font-size:20px;opacity:.7"> D</span></div><div class="sub">${b.J} match(s) joué(s)</div></div>
     <div class="card kpi"><div class="lab">Buts marqués</div><div class="val">${b.BP}</div><div class="sub">${b.BC} encaissé(s)</div></div>
