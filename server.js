@@ -489,7 +489,7 @@ R2.ok = !!(R2.account && R2.bucket && R2.keyId && R2.secret && /^https:\/\//.tes
 const VIDEO_MAX = 300 * 1024 * 1024;
 const SHOP_PHOTOS = ["photo", "photo2", "photo3", "photo4"];
 // Cartes de supporter : numéro, signature du QR code, statut de membre
-const NIVEAUX = { fan: "Fan", superfan: "Super Fan", vip: "VIP Fan", vvip: "VVIP Fan" };
+const NIVEAUX = { fan: "Fan", superfan: "Super Fan", vip: "VIP", vvip: "VVIP" };
 const carteSig = id => sign("carte:" + id).replace(/[^A-Za-z0-9]/g, "").slice(0, 12);
 const carteOut = u => ({ userId: u.id, nom: u.nom || u.username, username: u.username, telephone: u.telephone || "", photo: u.photo || "", no: u.carteNo || "", depuis: u.createdAt || "", membre: u.membre || null, demande: u.demande || null, code: u.id + "." + carteSig(u.id) });
 async function ensureCarte(user) {
@@ -615,14 +615,15 @@ async function cartePage(req, res, code) {
   const u = validId(uid) && sig && crypto.timingSafeEqual(Buffer.from(carteSig(uid).padEnd(12)), Buffer.from(String(sig).padEnd(12).slice(0, 12))) ? await store.get("users", uid) : null;
   if (!u || u.role !== "fan") return html(404, publicShell(`Carte invalide — ${nom}`, `<section style="text-align:center"><h2 style="color:#b91c1c">❌ Carte non valide</h2><p>Cette carte de supporter n'existe pas ou a été supprimée.</p></section>`, { club: nom }));
   const viewer = await currentUser(req); const staff = viewer && isStaff(viewer);
-  const mb = u.membre && (!s.saison || u.membre.saison === s.saison) ? u.membre : null;
+  const CARTE_VIP = false; // carte unique SUPPORTER pour le moment
+  const mb = CARTE_VIP && u.membre && (!s.saison || u.membre.saison === s.saison) ? u.membre : null;
   const body = `<section style="text-align:center;max-width:520px;margin:0 auto"><h2 style="color:#15803d;margin-bottom:4px">✅ Carte valide</h2><p style="margin-top:0;color:#555">Carte de supporter officielle · ${escHtml(nom)}</p>
   ${staff && u.photo ? `<img src="/media/${escHtml(u.photo)}" alt="" style="width:120px;height:120px;border-radius:50%;object-fit:cover;border:4px solid #e0a526">` : ""}
   <h1 style="margin:10px 0 4px">${escHtml(u.nom || u.username)}</h1><p style="font-size:20px;margin:0;font-weight:700;letter-spacing:1px">${escHtml(u.carteNo || "")}</p>
-  <p style="margin:14px 0"><span style="display:inline-block;padding:6px 14px;border-radius:20px;font-weight:700;${mb ? ({ fan: "background:#1e1882;color:#fff", superfan: "background:linear-gradient(135deg,#e9edf2,#9aa5b1);color:#1f2937", vip: "background:#e0a526;color:#1e1882", vvip: "background:#111;color:#e0a526;border:2px solid #e0a526" }[mb.niveau] || "background:#1e1882;color:#fff") : "background:#e5e7f5;color:#1e1882"}">${mb ? "⭐ " + escHtml(NIVEAUX[mb.niveau] || "Fan") + " · saison " + escHtml(mb.saison) : "Supporter (carte gratuite)"}</span></p>
-  ${u.membre && !mb ? `<p style="color:#b45309">Carte ${escHtml(NIVEAUX[u.membre.niveau] || "Fan")} de la saison ${escHtml(u.membre.saison)} (pas encore renouvelée pour ${escHtml(s.saison || "cette saison")}).</p>` : ""}
+  <p style="margin:14px 0"><span style="display:inline-block;padding:6px 14px;border-radius:20px;font-weight:700;${mb ? ({ fan: "background:#1e1882;color:#fff", superfan: "background:linear-gradient(135deg,#e9edf2,#9aa5b1);color:#1f2937", vip: "background:#e0a526;color:#1e1882", vvip: "background:#111;color:#e0a526;border:2px solid #e0a526" }[mb.niveau] || "background:#1e1882;color:#fff") : "background:#e5e7f5;color:#1e1882"}">${mb ? "⭐ " + escHtml(NIVEAUX[mb.niveau] || "Fan") + " · saison " + escHtml(mb.saison) : "SUPPORTER"}</span></p>
+  ${CARTE_VIP && u.membre && !mb ? `<p style="color:#b45309">Carte ${escHtml(NIVEAUX[u.membre.niveau] || "Fan")} de la saison ${escHtml(u.membre.saison)} (pas encore renouvelée pour ${escHtml(s.saison || "cette saison")}).</p>` : ""}
   <p style="color:#555">Supporter depuis ${u.createdAt ? new Date(u.createdAt).toLocaleDateString("fr-FR", { month: "long", year: "numeric" }) : "—"}</p>
-  ${staff && u.telephone ? `<p>📞 <a href="tel:+${escHtml(u.telephone)}">${escHtml(String(u.telephone).replace(/^223(\d{2})(\d{2})(\d{2})(\d{2})$/, "+223 $1 $2 $3 $4"))}</a></p>` : ""}<p style="font-size:12px;color:#888">Vérifié le ${new Date().toLocaleString("fr-FR", { timeZone: "Africa/Bamako" })}</p></section>`;
+  ${staff ? `<p style="margin:4px 0">Identifiant : <b>${escHtml(u.username || "")}</b></p>` : ""}${staff && u.telephone ? `<p>📞 <a href="tel:+${escHtml(u.telephone)}">${escHtml(String(u.telephone).replace(/^223(\d{2})(\d{2})(\d{2})(\d{2})$/, "+223 $1 $2 $3 $4"))}</a></p>` : ""}<p style="font-size:12px;color:#888">Vérifié le ${new Date().toLocaleString("fr-FR", { timeZone: "Africa/Bamako" })}</p></section>`;
   return html(200, publicShell(`Carte de supporter — ${nom}`, body, { club: nom }));
 }
 async function talentsPage(req, res, id) {
@@ -1039,6 +1040,14 @@ async function api(req, res, pathname) {
     await store.put("settings", "adhesion", infos);
     return send(res, 200, { ok: true, infos });
   }
+  if (m === "PUT" && seg[0] === "cartes" && validId(seg[1]) && seg[2] === "photo") {
+    const b = await readBody(req, 2.2e6);
+    const img = b.data ? decodeImage(b.data) : null; if (b.data && !img) return fail(res, 400, "Image invalide ou trop lourde (1,5 Mo maximum)");
+    let mediaId = ""; if (img) { mediaId = newId(); await store.putMedia(mediaId, img.mime, img.buf); }
+    const r = await withLock("cartes", async () => { const u = await store.get("users", seg[1]); if (!u || u.role !== "fan") return null; const { id, ...body } = u; const old = body.photo; body.photo = mediaId; await store.put("users", seg[1], body); if (old && old !== mediaId) await store.delMedia(old).catch(() => {}); return { ...body, id: seg[1] }; });
+    if (!r) return fail(res, 404, "Supporter introuvable");
+    return send(res, 200, { ok: true, carte: carteOut(r) });
+  }
   if (m === "POST" && seg[0] === "cartes" && validId(seg[1]) && seg[2] === "refuser") {
     const b = await readBody(req, 4e3);
     const r = await withLock("cartes", async () => { const u = await store.get("users", seg[1]); if (!u || !u.demande) return null; const { id, ...body } = u; body.demande = { ...body.demande, statut: "Refusée", motif: clean(b.motif).slice(0, 300), traiteLe: new Date().toISOString() }; await store.put("users", seg[1], body); return { ...body, id: seg[1] }; });
@@ -1064,7 +1073,7 @@ async function api(req, res, pathname) {
       await store.put("users", seg[1], body); return { ...body, id: seg[1] };
     });
     if (!r) return fail(res, 404, "Supporter introuvable");
-    if (r.membre) notify([r.id], { title: `⭐ Vous êtes ${NIVEAUX[r.membre.niveau] || "membre"} !`, body: `Votre carte ${r.carteNo || ""} est maintenant « ${NIVEAUX[r.membre.niveau] || "Membre"} ${r.membre.saison} ». Merci pour votre soutien 💙`, url: "/#carte" });
+    if (r.membre) notify([r.id], { title: `⭐ Vous avez la carte ${NIVEAUX[r.membre.niveau] || "VIP"} !`, body: `Votre carte ${r.carteNo || ""} est maintenant une carte ${NIVEAUX[r.membre.niveau] || "VIP"} (saison ${r.membre.saison}). Merci pour votre soutien 💙`, url: "/#carte" });
     return send(res, 200, { ok: true, carte: carteOut(r) });
   }
 
