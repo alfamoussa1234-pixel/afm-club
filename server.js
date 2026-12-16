@@ -306,7 +306,9 @@ async function stateFor(user) {
   const SNAP = await store.snapshot();
   const A = c => (SNAP[c] || []).map(d => ({ ...d }));
   const G = (c, id) => { const d = (SNAP[c] || []).find(x => x.id === id); return d ? { ...d } : null; };
+
   const out = {};
+  out.jeu = jeuFor(user, A);
   const settings = G("settings", "club");
   out.settings = settings ? (({ id, ...s }) => s)(settings) : null;
   for (const c of LIBRARY_COLS) out[c] = A(c);
@@ -550,6 +552,47 @@ async function r2Delete(key) { if (!R2.ok || !/^(joueurs|galerie|live)\//.test(k
 
 /* Direct vidéo filmé dans l'application : le téléphone envoie des morceaux de 5 s sur R2,
    le serveur ne garde que le numéro du dernier morceau (aucune vidéo ne passe par Render). */
+/* Jeu des supporters : pronostics, homme du match, classement */
+const VOTE_JOURS = 3; // le vote pour l'homme du match reste ouvert 3 jours après la fin
+const pronoFerme = m => !!(m.debut || m.fin || ["Reporté", "Annulé"].includes(m.statut) || (kickoffUtc(m) && Date.now() >= kickoffUtc(m)));
+const scoreOk = m => m.butsPour !== "" && m.butsPour != null && m.butsContre !== "" && m.butsContre != null && !isNaN(+m.butsPour) && !isNaN(+m.butsContre);
+const finTs = m => { const t = Date.parse(m.fin || ""); return isNaN(t) ? (kickoffUtc(m) ? kickoffUtc(m) + 2 * 3600e3 : 0) : t; };
+const voteOuvert = m => !!m.fin && Date.now() - finTs(m) < VOTE_JOURS * 864e5;
+const issue = (a, b) => (a > b ? "V" : a < b ? "D" : "N");
+function eligibles(m) {
+  const c = m.compo || {}; const set = new Set((c.titulaires || []).map(t => t.playerId).filter(Boolean));
+  for (const e of m.events || []) if (e.type === "sub" && e.in) set.add(e.in);
+  return [...set];
+}
+const nomCourt = u => { const n = String(u.nom || u.username || "Supporter").trim().split(/\s+/); return n.length > 1 ? `${n[0]} ${n[n.length - 1][0]}.` : n[0]; };
+function jeuFor(user, A) {
+  const matches = A("matches"), pronos = A("pronos"), votes = A("votes"), fans = A("users").filter(u => u.role === "fan");
+  const out = { pronos: {}, votes: {}, top: [], moi: null, motm: {} };
+  const pts = {}; const add = (uid, n) => { pts[uid] = (pts[uid] || 0) + n; };
+  const byMatch = (arr) => { const o = {}; for (const x of arr) (o[x.matchId] = o[x.matchId] || []).push(x); return o; };
+  const PM = byMatch(pronos), VM = byMatch(votes);
+  for (const m of matches) {
+    const pr = PM[m.id] || [], vo = VM[m.id] || [];
+    if (pr.length || !m.fin) {
+      const rep = { V: 0, N: 0, D: 0 }; pr.forEach(x => rep[issue(+x.pour, +x.contre)]++);
+      const mine = pr.find(x => x.userId === user.id);
+      out.pronos[m.id] = { n: pr.length, ...rep, mine: mine ? { pour: mine.pour, contre: mine.contre, pts: mine.pts } : null, ferme: pronoFerme(m) };
+    }
+    if (m.fin && scoreOk(m)) for (const x of pr) { const ex = +x.pour === +m.butsPour && +x.contre === +m.butsContre; const g = ex ? 3 : issue(+x.pour, +x.contre) === issue(+m.butsPour, +m.butsContre) ? 1 : 0; add(x.userId, g); if (out.pronos[m.id] && out.pronos[m.id].mine && x.userId === user.id) out.pronos[m.id].mine.pts = g; }
+    if (m.fin) {
+      const cnt = {}; vo.forEach(x => { cnt[x.playerId] = (cnt[x.playerId] || 0) + 1; add(x.userId, 1); });
+      const res = Object.entries(cnt).sort((a, b) => b[1] - a[1]);
+      const mine = vo.find(x => x.userId === user.id);
+      out.votes[m.id] = { total: vo.length, res, mine: mine ? mine.playerId : null, ouvert: voteOuvert(m), eligibles: eligibles(m) };
+      if (res.length && !voteOuvert(m)) out.motm[m.id] = { playerId: res[0][0], n: res[0][1], total: vo.length };
+    }
+  }
+  const classement = fans.map(u => ({ id: u.id, nom: nomCourt(u), pts: pts[u.id] || 0 })).filter(x => x.pts > 0).sort((a, b) => b.pts - a.pts || a.nom.localeCompare(b.nom));
+  let rank = 0, prev = null; classement.forEach((x, i) => { if (x.pts !== prev) { rank = i + 1; prev = x.pts; } x.rank = rank; });
+  out.top = classement.slice(0, 20).map(x => ({ nom: x.nom, pts: x.pts, rank: x.rank, me: x.id === user.id }));
+  const me = classement.find(x => x.id === user.id); out.moi = { pts: me ? me.pts : 0, rank: me ? me.rank : null, total: classement.length };
+  return out;
+}
 const STREAMS_FINIS = new Set(); // diffusions arrêtées : on ignore les derniers accusés de réception
 const STREAMS = new Map(); // matchId -> { id, ext, mime, last, at, viewers: Map(userId -> ts) }
 const streamKey = (mid, id, n, ext) => `live/${mid}/${id}/${n}.${ext}`;
@@ -697,6 +740,8 @@ async function pushHooks(col, old, d, user) {
       notify(ids, { title: `📋 Convocation : ${nom} – ${d.adversaire}`, body: `${d.date}${d.heure ? " à " + d.heure : ""}${d.stade ? " · " + d.stade : ""}. Confirmez votre présence dans l'application.`, url: "/#accueil", tag: "convoc-" + d.id });
     }
   }
+  if (col === "matches" && !old && d.adversaire && !pronoFerme(d) && d.date && d.date >= new Date().toISOString().slice(0, 10))
+    notify(await usersWhere(u => u.role === "fan"), { title: `🔮 Nouveau match : ${nom} – ${d.adversaire}`, body: "Faites votre pronostic dans l'application et gagnez des points au classement des supporters !", url: "/#accueil", tag: "prono-" + d.id });
   if (col === "annonces" && !old) {
     const ids = await usersWhere(u => u.id !== user.id && (d.public === true || u.role !== "fan"));
     notify(ids, { title: `${d.priorite === "Urgent" ? "🚨" : "📢"} ${d.titre || "Nouvelle annonce"}`, body: String(d.message || "").slice(0, 140), url: "/#annonces" });
@@ -728,6 +773,7 @@ async function pushHooks(col, old, d, user) {
       }
     }
     if (d.fin && !old.fin) {
+      setTimeout(async () => notify(await usersWhere(u => u.role === "fan"), { title: "⭐ Qui est l'homme du match ?", body: `${nom} ${pour} - ${contre} ${d.adversaire} : votez pour le meilleur joueur et gagnez 1 point !`, url: "/#accueil", tag: "motm-" + d.id }), 60000);
       const flags = (await store.get("config", "pushflags")) || {}; flags["f:" + d.id] = 1; await store.put("config", "pushflags", flags);
       notify(await usersWhere(() => true), { title: `🏁 Fin du match : ${nom} ${pour} - ${contre} ${d.adversaire}`, body: pour > contre ? "Victoire ! Merci pour votre soutien 💙" : "Merci pour votre soutien !", url: "/#calendrier", tag: "match-" + d.id });
     }
@@ -931,6 +977,27 @@ async function api(req, res, pathname) {
     const mt = await store.get("matches", seg[1]); const st = mt && mt.stream;
     if (!st || !st.id) return send(res, 200, { actif: false, id: "" });
     return send(res, 200, { actif: !!st.actif && !!live, coupe: !!st.actif, id: st.id, ext: st.ext, mime: st.mime, last: live ? live.last : (+st.last >= 0 ? +st.last : -1), base: `${R2.pub}/live/${seg[1]}/${st.id}/` });
+  }
+
+  // ---- Jeu des supporters : pronostic et vote pour l'homme du match ----
+  if (m === "POST" && (seg[0] === "pronos" || seg[0] === "votes") && validId(seg[1]) && !seg[2]) {
+    if (user.role !== "fan") return fail(res, 403, "Le jeu est réservé aux supporters (comptes fans).");
+    const mt = await store.get("matches", seg[1]); if (!mt) return fail(res, 404, "Match introuvable");
+    if (limited("jeu:" + user.id, 60, 60 * 60e3)) return fail(res, 429, "Trop d'actions, réessayez plus tard");
+    const b = await readBody(req, 2e3); hit("jeu:" + user.id);
+    const id = `${seg[1]}_${user.id}`.slice(0, 64);
+    if (seg[0] === "pronos") {
+      if (pronoFerme(mt)) return fail(res, 400, "Les pronostics sont fermés : le match a commencé.");
+      const pour = Math.floor(+b.pour), contre = Math.floor(+b.contre);
+      if (!(pour >= 0 && pour <= 20 && contre >= 0 && contre <= 20)) return fail(res, 400, "Score invalide");
+      await store.put("pronos", id, { matchId: seg[1], userId: user.id, pour, contre, date: new Date().toISOString() });
+      return send(res, 200, { ok: true, prono: { pour, contre } });
+    }
+    if (!voteOuvert(mt)) return fail(res, 400, mt.fin ? "Le vote est terminé pour ce match." : "Le vote ouvre à la fin du match.");
+    const el = eligibles(mt); const pid = String(b.playerId || "");
+    if (!validId(pid) || (el.length && !el.includes(pid)) || !(await store.get("players", pid))) return fail(res, 400, "Joueur invalide");
+    await store.put("votes", id, { matchId: seg[1], userId: user.id, playerId: pid, date: new Date().toISOString() });
+    return send(res, 200, { ok: true });
   }
 
   // ---- Cartes : demande d'une carte par le fan ----
