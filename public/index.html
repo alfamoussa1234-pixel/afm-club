@@ -515,6 +515,13 @@ body.cam-open #ov{z-index:300}body.cam-open .toast{z-index:400;bottom:120px}
 </style>
 </head>
 <body>
+<div id="boot" style="position:fixed;inset:0;z-index:999;background:linear-gradient(160deg,#2a24a8,#1e1882 50%,#0a0838);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;color:#fff;font-family:Inter,Arial,sans-serif;transition:opacity .25s">
+  <img src="/logo.png" alt="" width="120" height="120" style="width:120px;height:120px;object-fit:contain">
+  <div style="width:38px;height:38px;border-radius:50%;border:4px solid rgba(255,255,255,.25);border-top-color:#f2c14e;animation:bootspin .8s linear infinite"></div>
+  <div id="bootMsg" style="font-size:14px;opacity:.8;text-align:center;padding:0 24px">Chargement…</div>
+  <style>@keyframes bootspin{to{transform:rotate(360deg)}}</style>
+</div>
+<script>setTimeout(function(){var m=document.getElementById("bootMsg");if(m)m.textContent="Connexion au serveur… (quelques secondes si personne ne s'est connecté depuis un moment)";},6000);</script>
 <div class="pub" id="pubPres"><div class="pbar"><img src="logo.png" alt=""><b id="pubName">AFM</b><button class="btn gold sm" onclick="closePublicPres()">Se connecter</button></div><div class="pin" id="pubBody"></div></div>
 <div class="login" id="login">
   <div class="lcard">
@@ -690,9 +697,10 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) poll
 function setSync(mode, txt) { MODE = mode; SYNC = txt; if (ME) renderChrome(); }
 let SYNC = "Connexion…";
 
+function hideBoot() { const b = document.getElementById("boot"); if (!b) return; b.style.opacity = "0"; setTimeout(() => b.remove(), 260); }
 async function initStore() {
-  try { const d = await api("GET", "state"); applyState(d); VERSION = (await api("GET", "version")).v; afterLogin(); }
-  catch (e) { if (e.status !== 401) { $("#view").innerHTML = `<div class="card">${empty("Le serveur ne répond pas. Patientez quelques secondes puis rechargez la page (le serveur gratuit met jusqu'à une minute à se réveiller).", "gear")}</div>`; } }
+  try { const d = await api("GET", "state"); applyState(d); afterLogin(); hideBoot(); api("GET", "version").then(v => { VERSION = v.v; }, () => {}); }
+  catch (e) { hideBoot(); if (e.status !== 401) { $("#view").innerHTML = `<div class="card">${empty("Le serveur ne répond pas. Patientez quelques secondes puis rechargez la page (le serveur gratuit met jusqu'à une minute à se réveiller).", "gear")}</div>`; } }
 }
 function afterLogin() {
   $("#login").style.display = "none"; document.querySelector(".app").style.display = "";
@@ -705,6 +713,7 @@ function afterLogin() {
 }
 /* Écran de connexion */
 function showLogin() {
+  hideBoot();
   clearInterval(polling); document.querySelector(".app").style.display = "none"; closeModal();
   $("#login").style.display = "flex"; $("#loginErr").textContent = "";
   if (location.hash === "#presentation") { openPublicPres(); return; }
@@ -1558,6 +1567,8 @@ const QR = (() => {
 })();
 
 /* ================= Cartes de supporter ================= */
+// Identifiant affiché sur la carte : un numéro de téléphone est masqué (la carte peut être partagée en photo)
+const idCarte = u => { const d = String(u || ""); if (!/^\d{8,}$/.test(d)) return d; const l = d.slice(-8); return `${l.slice(0, 2)} •• •• ${l.slice(6)}`; };
 const carteUrl = c => `${location.origin}/carte/${c.code}`;
 // Deux cartes seulement : SUPPORTER (gratuite, pour tous) et VIP (attribuée par la direction)
 const CARTES_NIV = [
@@ -1622,7 +1633,7 @@ async function carteCanvas(c, scale = 2) {
   const depuis = c.depuis ? new Date(c.depuis).toLocaleDateString("fr-FR", { month: "2-digit", year: "numeric" }) : "—";
   lab("MEMBRE DEPUIS", depuis, tx, 318); lab("SAISON", (nv ? c.membre.saison : S.settings.saison) || "—", tx + 190, 318);
   lab("NIVEAU", nv ? nv.l.toUpperCase() : "SUPPORTER", tx, 388);
-  { const idt = String(c.username || ""); g.fillStyle = T.sub; g.font = F(700, 13); g.save(); g.letterSpacing = "2px"; g.fillText("IDENTIFIANT", tx + 190, 388); g.restore(); let fs = 24; g.font = F(700, fs, 1); while (g.measureText(idt).width > 200 && fs > 14) { fs--; g.font = F(700, fs, 1); } g.fillStyle = T.ink; g.fillText(idt, tx + 190, 418); }
+  { const idt = idCarte(c.username); g.fillStyle = T.sub; g.font = F(700, 13); g.save(); g.letterSpacing = "2px"; g.fillText("IDENTIFIANT", tx + 190, 388); g.restore(); let fs = 24; g.font = F(700, fs, 1); while (g.measureText(idt).width > 200 && fs > 14) { fs--; g.font = F(700, fs, 1); } g.fillStyle = T.ink; g.fillText(idt, tx + 190, 418); }
   // QR + hologramme
   const M = QR.encode(carteUrl(c)), n = M.length, qs = 196, qx = W - qs - 48, qy = 168, cell = (qs - 20) / n;
   g.save(); g.shadowColor = "rgba(0,0,0,.25)"; g.shadowBlur = 14; rr(qx, qy, qs, qs, 16); g.fillStyle = "#fff"; g.fill(); g.restore();
@@ -1705,7 +1716,7 @@ function vCarte() {
   <div style="display:grid;gap:16px;max-width:560px">${carteHTML(c)}
   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn gold" onclick="carteDownload(null,true)">📥 Télécharger / partager</button><button class="btn ghost" onclick="cartePhoto()">📷 ${c.photo ? "Changer ma photo d'identité" : "Ajouter ma photo d'identité"}</button>${c.photo ? `<button class="btn ghost" onclick="cartePhoto(true)">Retirer la photo</button>` : ""}</div>
   ${!c.photo ? `<p class="banner" style="margin:0">Ajoutez une <b>photo d'identité</b> : visage de face, bien éclairé, sur un fond clair. Elle permet de vérifier que la carte est bien la vôtre.</p>` : ""}
-  <p class="muted" style="margin:0;font-size:13px">Identifiant de connexion inscrit sur la carte : <b>${esc(c.username || "")}</b> · N° ${esc(c.no || "")}</p>
+  <p class="muted" style="margin:0;font-size:13px">Identifiant inscrit sur la carte : <b>${esc(idCarte(c.username))}</b>${/^\d{8,}$/.test(String(c.username || "")) ? " (votre numéro est masqué)" : ""} · N° ${esc(c.no || "")}</p>
   ${adhesionBox(c)}</div>`;
 }
 /* --- Direction : supporters et cartes (gratuites) --- */
@@ -2325,7 +2336,7 @@ function svRender() {
 }
 function svStep(d) { SV.i += d; svRender(); }
 function closeSeanceView() { $("#seanceView").classList.remove("open"); }
-document.addEventListener("keydown", e => { if ($("#animView") && $("#animView").classList.contains("open")) { if (e.key === "Escape") animClose(); else if (e.key === " ") { e.preventDefault(); animToggle(); } return; } if (!$("#seanceView") || !$("#seanceView").classList.contains("open")) return; if (e.key === "ArrowRight") svStep(1); if (e.key === "ArrowLeft") svStep(-1); if (e.key === "Escape") closeSeanceView(); });
+document.addEventListener("keydown", e => { if ($("#animView") && $("#animView").classList.contains("open")) { if (e.key === "Escape") { animClose(); e.stopImmediatePropagation(); } else if (e.key === " ") { e.preventDefault(); animToggle(); } return; } if (!$("#seanceView") || !$("#seanceView").classList.contains("open")) return; if (e.key === "ArrowRight") svStep(1); if (e.key === "ArrowLeft") svStep(-1); if (e.key === "Escape") closeSeanceView(); });
 
 /* ================= Assistant IA du coach ================= */
 const NIVEAUX = ["Débutant", "Intermédiaire", "Confirmé", "Élite"];

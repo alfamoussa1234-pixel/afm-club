@@ -1,6 +1,6 @@
 /* AFM — service worker : permet l'installation et l'ouverture de l'application même avec une connexion faible.
    Les données du club (/api/...) ne sont jamais mises en cache : elles viennent toujours du serveur. */
-const CACHE = "afm-v24";
+const CACHE = "afm-v27";
 const SHELL = ["/", "/index.html", "/logo.png", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/badge-96.png", "/manifest.webmanifest"];
 
 self.addEventListener("install", e => {
@@ -13,10 +13,18 @@ self.addEventListener("fetch", e => {
   const req = e.request;
   const url = new URL(req.url);
   if (req.method !== "GET" || url.origin !== location.origin || url.pathname.startsWith("/api/")) return;
-  // Page : réseau d'abord (pour avoir la dernière version), cache si hors ligne
+  // Application (/) : ouverture immédiate depuis le téléphone, la nouvelle version est téléchargée en arrière-plan
+  if (req.mode === "navigate" && (url.pathname === "/" || url.pathname === "/index.html")) {
+    const net = fetch(req).then(r => { if (r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put("/index.html", copy)); } return r; });
+    e.respondWith(caches.match("/index.html").then(hit => {
+      if (hit) { e.waitUntil(net.catch(() => {})); return hit; }
+      return net.catch(() => caches.match("/index.html"));
+    }));
+    return;
+  }
+  // Autres pages (fiches recruteurs, vérification des cartes…) : réseau d'abord, cache si hors ligne
   if (req.mode === "navigate") {
-    e.respondWith(fetch(req).then(r => { const copy = r.clone(); caches.open(CACHE).then(c => c.put("/index.html", copy)); return r; })
-      .catch(() => caches.match("/index.html")));
+    e.respondWith(fetch(req).catch(() => caches.match("/index.html")));
     return;
   }
   // Images et fichiers : cache d'abord, mis à jour en arrière-plan
