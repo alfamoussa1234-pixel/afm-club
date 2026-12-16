@@ -275,6 +275,29 @@ body.cam-open #ov{z-index:300}body.cam-open .toast{z-index:400;bottom:120px}
 .vt-row{display:grid;grid-template-columns:110px 1fr 44px;gap:8px;align-items:center;font-size:14px}.vt-bar{height:10px;border-radius:6px;background:#eef0f6;overflow:hidden}.vt-bar i{display:block;height:100%;background:var(--gold)}
 .cl-list{display:flex;flex-direction:column;gap:4px}.cl-row{display:grid;grid-template-columns:36px 1fr auto;gap:8px;align-items:center;padding:8px 10px;border-radius:10px;background:#f6f7fb}.cl-row.cl-me{background:#fff4d6;outline:2px solid var(--gold)}.cl-r{font-weight:800;text-align:center}
 .motm{margin:10px 0;padding:10px 12px;border-radius:12px;background:#fff4d6;font-size:14px}
+.qcm-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px}
+.qcm-item{display:flex;flex-direction:column;gap:12px}.qcm-top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.qcm-acts{display:flex;gap:6px;flex-wrap:wrap}.qcm-stat{display:flex;flex-direction:column;gap:6px}
+.qcm-bar{height:8px;border-radius:6px;background:#eef0f6;overflow:hidden}.qcm-bar i{display:block;height:100%;background:var(--gold)}
+.qe-list{display:flex;flex-direction:column;gap:14px}
+.qe-q{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;background:#fafbff}
+.qe-h{display:flex;justify-content:space-between;align-items:center}.qe-h .icon-btn[disabled]{opacity:.3}
+.qe-c{display:flex;gap:8px;align-items:center}.qe-c input[type=radio]{width:20px;height:20px;flex:none;accent-color:#16a34a}.qe-c .input{flex:1}.qe-ok{border-color:#16a34a!important;background:#f0fdf4}
+.qr-prog{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px;font-weight:700}
+.qr-q{font-size:19px;font-weight:700;line-height:1.35;margin:0 0 14px}
+.qr-choix{display:flex;flex-direction:column;gap:10px}
+.qr-c{display:flex;gap:12px;align-items:center;text-align:left;padding:13px 14px;border:2px solid var(--line);border-radius:12px;background:#fff;font:inherit;font-size:16px;cursor:pointer;min-height:52px}
+.qr-c:hover{border-color:var(--gold)}.qr-c.on{border-color:var(--pri);background:var(--pri-l)}
+.qr-l{flex:none;width:30px;height:30px;border-radius:50%;background:#eef0f6;display:flex;align-items:center;justify-content:center;font-weight:800;color:var(--pri)}.qr-c.on .qr-l{background:var(--pri);color:#fff}
+.qr-dots{display:flex;flex-wrap:wrap;gap:6px;margin-top:18px}
+.qr-d{width:34px;height:34px;border-radius:8px;border:1px solid var(--line);background:#fff;font:inherit;font-size:13px;font-weight:700;cursor:pointer;color:#666}
+.qr-d.done{background:var(--pri-l);color:var(--pri);border-color:var(--pri-l)}.qr-d.cur{outline:2px solid var(--gold)}
+.qr-score{display:flex;gap:16px;align-items:center;padding:16px;border-radius:14px;margin-bottom:16px;background:#f6f7fb}
+.qr-score .big{font-family:"Barlow Condensed",Inter,sans-serif;font-size:56px;font-weight:800;line-height:1}.qr-score .big small{font-size:28px;color:#777}
+.qr-score.t-green{background:#ecfdf3}.qr-score.t-gold{background:#fff8e1}.qr-score.t-red{background:#fef2f2}
+.qc-q{border-left:4px solid #16a34a;background:#f6fbf7;border-radius:8px;padding:10px 12px;margin-bottom:10px;display:flex;flex-direction:column;gap:4px;font-size:14.5px}
+.qc-q.ko{border-left-color:#dc2626;background:#fdf6f6}
+.qcm-home{border-top:4px solid var(--gold)}
 .cart-bar{position:sticky;bottom:12px;margin-top:16px;background:var(--pri);color:#fff;border-radius:14px;padding:14px 18px;display:flex;justify-content:space-between;gap:10px;cursor:pointer;box-shadow:0 8px 24px rgba(20,20,80,.35);z-index:5}
 .shop-card .bd{gap:6px}
 .lightbox .cap{color:#fff;margin-top:12px;text-align:center;max-width:700px}
@@ -644,7 +667,7 @@ const I = {
 
 /* ================= État & stockage (API du serveur) ================= */
 const LIB_COLS = ["histoire", "trophees", "membres", "galerie"];
-const COLS = ["players", "matches", "trainings", "finances", "annonces", "decisions", "boutique", ...LIB_COLS];
+const COLS = ["players", "matches", "trainings", "finances", "annonces", "decisions", "boutique", "qcm", "qcmrep", ...LIB_COLS];
 const S = { jeu: { pronos: {}, votes: {}, top: [], moi: null, motm: {} }, maCarte: null, cartes: [], adhesionInfos: {}, boutique: [], commandes: [], boutiqueInfos: {}, evaluations: [], videosDisponible: false, players: [], matches: [], trainings: [], finances: [], annonces: [], decisions: [], histoire: [], trophees: [], membres: [], galerie: [], comptes: [], users: [], fansCount: 0, fils: [], suggestions: [], iaDisponible: false,
   settings: { nom: "AFM", saison: "2026-2027", stade: "", devise: "FCFA", cotisation: 0 } };
 let ME = null, MODE = "loading", canWrite = true, LOADED = false;
@@ -871,6 +894,7 @@ const ADMIN_ROUTES = [
   { id: "joueurs", label: "Joueurs", icon: "users", fn: vPlayers },
   { id: "matchs", label: "Matchs", icon: "ball", fn: vMatches },
   { id: "entrainements", label: "Activités", short: "Activités", icon: "cone", fn: vTrainings },
+  { id: "qcm", label: "QCM joueurs", short: "QCM", icon: "check", fn: vQcm },
   { id: "boutique", label: "Boutique", icon: "bag", fn: vBoutique, badge: () => newOrders() },
   { id: "supporters", label: "Supporters", icon: "card", fn: vCartes, badge: () => (S.cartes || []).filter(c => c.demande && c.demande.statut === "En attente").length },
   { id: "bibliotheque", label: "Bibliothèque", short: "Club", icon: "book", fn: vLibrary },
@@ -879,10 +903,11 @@ const ADMIN_ROUTES = [
 ];
 const PLAYER_ROUTES = [
   { id: "accueil", label: "Accueil", icon: "home", fn: vPHome },
-  { id: "annonces", label: "Annonces", icon: "mega", fn: vAnnonces },
+  { id: "annonces", label: "Annonces", icon: "mega", fn: vAnnonces, mHide: true },
   { id: "absences", label: "Mes absences", short: "Absences", icon: "inbox", fn: vPAbsences },
   { id: "messages", label: "Messagerie", short: "Messages", icon: "chat", fn: vMessages, badge: () => PREVIEW ? 0 : unreadJoueur() },
   { id: "calendrier", label: "Calendrier", icon: "cal", fn: vPCalendar },
+  { id: "qcm", label: "Mes QCM", short: "QCM", icon: "check", fn: vPQcm, badge: () => { const pid = myCompte().playerId; return qcmPub().filter(q => !qcmRepOf(q.id, pid) && !qcmExpire(q)).length; } },
   { id: "boutique", label: "Boutique", icon: "bag", fn: vBoutique },
   { id: "bibliotheque", label: "Bibliothèque", short: "Club", icon: "book", fn: vLibrary },
 ];
@@ -1041,7 +1066,7 @@ function vPHome() {
     <div class="card kpi accent"><div class="lab">Mes buts</div><div class="val">${g[p.id] || 0}</div><div class="sub">${assistsBy()[p.id] || 0} passe(s) décisive(s)</div></div>
     <div class="card kpi"><div class="lab">Matchs joués</div><div class="val">${mp[p.id] || 0}</div><div class="sub">sur ${played().length} disputés</div></div>
     <div class="card kpi"><div class="lab">Présence</div><div class="val">${pr.total ? Math.round((pr.by[p.id] || 0) / pr.total * 100) + "%" : "—"}</div><div class="sub">${pr.by[p.id] || 0} séance(s) sur ${pr.total}</div></div>
-  </div>`) + (p ? convocCards(p) + myEvalCard(p) : "") + `
+  </div>`) + (p ? convocCards(p) + qcmHomeCard() + myEvalCard(p) : "") + `
   <div class="grid two">
     <div class="card next"><h3>Prochain match</h3>
       ${nx ? `<div class="vs"><div class="team">${nx.lieu === "Extérieur" ? esc(nx.adversaire) : nom}</div><div class="vsb">VS</div><div class="team">${nx.lieu === "Extérieur" ? nom : esc(nx.adversaire)}</div></div><div class="meta">${fmtDay(nx.date)}${nx.heure ? " · " + esc(nx.heure) : ""} · ${esc(nx.competition || "")} · ${esc(nx.lieu || "")}${nx.stade ? " (" + esc(nx.stade) + ")" : ""}</div>
@@ -2157,6 +2182,260 @@ function motmLine(m) {
   return "";
 }
 
+/* ================= QCM des joueurs ================= */
+// Modèles prêts à l'emploi (la bonne réponse est écrite en premier ; l'ordre est mélangé à la création)
+const QCM_THEMES = ["Règles du jeu", "Tactique", "Technique", "Physique et santé", "Mental et comportement", "Postes", "Autre"];
+const QCM_MODELES = [
+  { titre: "Les règles du jeu (1)", theme: "Règles du jeu", questions: [
+    ["Combien dure un match officiel de football (adultes) ?", ["2 mi-temps de 45 minutes", "2 mi-temps de 40 minutes", "2 mi-temps de 50 minutes", "4 quarts-temps de 20 minutes"], "Un match dure 90 minutes en deux périodes de 45 minutes, plus le temps additionnel décidé par l'arbitre."],
+    ["Peut-on être hors-jeu directement sur une rentrée de touche ?", ["Non, jamais", "Oui, toujours", "Seulement dans la surface", "Seulement en seconde mi-temps"], "Il n'y a pas de hors-jeu sur une rentrée de touche, un corner ou un coup de pied de but."],
+    ["Quand le ballon est-il « sorti » ou « but » ?", ["Quand il a entièrement franchi la ligne", "Quand il touche la ligne", "Quand la moitié du ballon a passé la ligne", "Quand l'arbitre siffle, même si le ballon est sur la ligne"], "La ligne fait partie du terrain : le ballon doit la franchir entièrement, au sol ou en l'air."],
+    ["À quelle distance doit se placer le mur sur un coup franc ?", ["9,15 mètres", "5 mètres", "11 mètres", "16,50 mètres"], "Les adversaires doivent être au moins à 9,15 m du ballon jusqu'à ce qu'il soit en jeu."],
+    ["Un joueur reçoit un 2e carton jaune dans le même match. Que se passe-t-il ?", ["Il est exclu (carton rouge)", "Il reste sur le terrain", "Il sort 10 minutes", "Son équipe a un penalty contre elle"], "Deux avertissements dans le même match = exclusion. Il ne peut pas être remplacé."],
+    ["Un joueur lance une rentrée de touche directement dans le but adverse sans que personne ne touche le ballon. Que décide l'arbitre ?", ["Pas de but : coup de pied de but pour l'adversaire", "But accordé", "Rentrée de touche à refaire", "Corner pour l'équipe qui attaque"], "On ne peut pas marquer directement sur une rentrée de touche."],
+    ["Quel est le nombre minimum de joueurs pour qu'une équipe puisse continuer un match ?", ["7 joueurs", "5 joueurs", "8 joueurs", "9 joueurs"], "Si une équipe a moins de 7 joueurs, le match ne peut pas continuer."],
+    ["Un coéquipier fait une passe volontaire du pied à son gardien, qui prend le ballon à la main. Que siffle l'arbitre ?", ["Coup franc indirect pour l'adversaire", "Penalty", "Rien, c'est autorisé", "Corner"], "Le gardien ne peut pas prendre à la main une passe volontaire du pied d'un coéquipier : coup franc indirect."],
+    ["Comment l'arbitre montre-t-il qu'un coup franc est indirect ?", ["Il lève le bras au-dessus de la tête", "Il siffle deux fois", "Il montre le point de penalty", "Il croise les bras"], "Le bras reste levé jusqu'à ce que le ballon touche un autre joueur ou sorte du jeu."],
+    ["Peut-on être hors-jeu dans sa propre moitié de terrain ?", ["Non", "Oui, toujours", "Oui, si on est derrière le ballon", "Oui, en fin de match"], "Un joueur qui se trouve dans sa propre moitié de terrain ne peut pas être en position de hors-jeu."],
+  ] },
+  { titre: "Les règles du jeu (2)", theme: "Règles du jeu", questions: [
+    ["Pour le hors-jeu, quelles parties du corps ne comptent pas ?", ["Les mains et les bras", "La tête", "Les pieds", "Le torse"], "On regarde la tête, le corps et les pieds. Les mains et les bras (jusqu'au bas de l'aisselle) ne comptent pas, gardien compris."],
+    ["Sur un penalty, où doit se trouver le gardien au moment du tir ?", ["Avec au moins une partie d'un pied sur la ligne de but (ou au-dessus)", "Devant la ligne, à 1 mètre", "N'importe où dans la surface", "Contre un poteau"], "Le gardien peut bouger sur sa ligne, mais il doit garder au moins une partie d'un pied sur ou au-dessus de la ligne au moment du tir."],
+    ["Peut-on marquer directement sur un coup d'envoi ?", ["Oui, dans le but adverse", "Non, jamais", "Seulement en seconde mi-temps", "Seulement si le gardien touche le ballon"], "Un but marqué directement sur le coup d'envoi dans le but adverse est valable."],
+    ["Sur un coup de pied de but, quand le ballon est-il en jeu ?", ["Dès qu'il est botté et bouge clairement", "Seulement quand il sort de la surface", "Quand un deuxième joueur le touche", "Quand il passe la ligne médiane"], "Depuis 2019, le ballon est en jeu dès qu'il est botté, même s'il n'est pas encore sorti de la surface."],
+    ["Où le gardien a-t-il le droit de prendre le ballon à la main ?", ["Seulement dans sa propre surface de réparation", "Dans tout son camp", "Partout sur le terrain", "Seulement dans les 5,50 mètres"], "Hors de sa surface, le gardien est un joueur comme les autres : une main est une faute."],
+    ["Que signifie le carton jaune ?", ["Un avertissement", "Une exclusion", "Un penalty", "Un changement obligatoire"], "Le jaune avertit le joueur. Un deuxième jaune entraîne le rouge."],
+    ["Une faute passible de coup franc direct est commise par un défenseur dans sa propre surface. Que siffle l'arbitre ?", ["Un penalty", "Un coup franc indirect", "Un corner", "Une balle à terre"], "Une faute de coup franc direct dans sa propre surface donne un penalty à l'adversaire."],
+    ["Le ballon touche l'arbitre et un changement de possession en résulte. Que se passe-t-il ?", ["L'arbitre arrête le jeu et fait une balle à terre", "Le jeu continue toujours", "Coup franc pour l'équipe qui avait le ballon", "Le but est accordé s'il entre"], "Si le ballon touche l'arbitre et qu'une équipe lance une attaque prometteuse, change de possession ou marque, on reprend par une balle à terre."],
+    ["Un joueur exclu (carton rouge) peut-il être remplacé ?", ["Non, l'équipe joue à un de moins", "Oui, tout de suite", "Oui, après 10 minutes", "Oui, à la mi-temps"], "Un joueur exclu ne peut pas être remplacé."],
+    ["Qui a le droit de parler à l'arbitre au nom de l'équipe ?", ["Le capitaine, calmement", "Tous les joueurs", "Personne, jamais", "Seulement le gardien"], "Le capitaine représente l'équipe. Contester une décision, par geste ou par parole, peut être puni d'un carton jaune."],
+  ] },
+  { titre: "Tactique : bases du jeu collectif", theme: "Tactique", questions: [
+    ["Dans un système en 4-4-2, combien y a-t-il de défenseurs ?", ["4", "2", "3", "5"], "Le premier chiffre donne les défenseurs : 4 défenseurs, 4 milieux, 2 attaquants (le gardien n'est pas compté)."],
+    ["Quand ton équipe a le ballon, à quoi sert d'occuper la largeur du terrain ?", ["Étirer la défense adverse et créer des espaces", "Se reposer", "Éviter de toucher le ballon", "Protéger son but"], "En s'écartant, on oblige l'adversaire à s'étirer : des espaces s'ouvrent au centre."],
+    ["Que veut dire « transition défensive » ?", ["Le moment juste après la perte du ballon", "Le moment où on récupère le ballon", "La mi-temps", "Un changement de joueur"], "Juste après la perte, toute l'équipe doit réagir vite : presser ou se replacer."],
+    ["Que fait-on lors d'un contre-pressing ?", ["On presse tout de suite le porteur pour récupérer le ballon", "On recule tous dans sa surface", "On s'arrête de courir", "On fait une faute volontaire"], "Les secondes qui suivent la perte du ballon sont le meilleur moment pour le récupérer haut."],
+    ["Qu'est-ce qu'une « couverture » en défense ?", ["Un défenseur se place derrière celui qui attaque le porteur, pour l'aider s'il est battu", "Couvrir le ballon avec le pied", "Rester sur la ligne de but", "Marquer deux joueurs à la fois"], "Celui qui va au duel doit toujours sentir un partenaire derrière lui."],
+    ["Pourquoi chercher à former des triangles avec ses partenaires ?", ["Pour offrir plusieurs solutions de passe au porteur", "Pour faire joli", "Pour gêner ses partenaires", "Pour ralentir le jeu"], "Les triangles donnent toujours au moins deux solutions de passe."],
+    ["Que signifie « jouer en bloc bas » ?", ["Défendre en restant près de son propre but", "Presser très haut chez l'adversaire", "Jouer seulement avec des longs ballons", "Jouer sans attaquant"], "En bloc bas, l'équipe resserre les lignes devant sa surface et laisse peu d'espace derrière."],
+    ["Ton équipe mène 1-0 à la 88e minute. Que faut-il privilégier ?", ["Garder le ballon et éviter les pertes dangereuses", "Attaquer à 10 joueurs", "Dribbler dans sa propre surface", "Laisser le gardien monter"], "En fin de match, gérer le ballon et le placement compte plus que prendre des risques."],
+    ["Comment réussir un piège du hors-jeu ?", ["La ligne de défense monte ensemble, au même moment", "Chaque défenseur décide seul", "Les défenseurs reculent dans les 5,50 m", "Le gardien sort de sa surface"], "Le piège ne marche que si toute la ligne monte ensemble : un seul défenseur en retard annule tout."],
+    ["Quel est le rôle d'un appel en profondeur ?", ["Courir dans le dos de la défense pour recevoir une passe", "Revenir chercher le ballon près de son gardien", "Rester immobile", "Sortir du terrain"], "L'appel en profondeur menace l'espace derrière les défenseurs et fait reculer la défense."],
+  ] },
+  { titre: "Technique : gestes de base", theme: "Technique", questions: [
+    ["Quelle surface du pied utilise-t-on pour une passe courte précise ?", ["L'intérieur du pied", "La pointe du pied", "Le talon", "L'extérieur du genou"], "L'intérieur du pied offre la plus grande surface de contact : c'est le plus précis."],
+    ["Qu'est-ce qu'un contrôle orienté ?", ["Un contrôle qui pousse le ballon vers la prochaine action", "Un contrôle qui arrête complètement le ballon", "Un contrôle de la tête uniquement", "Un contrôle fait les yeux fermés"], "Le contrôle orienté fait gagner du temps : le ballon part déjà vers l'espace libre."],
+    ["Que faut-il faire juste avant de recevoir le ballon ?", ["Regarder autour de soi (prise d'information)", "Regarder seulement le ballon", "Fermer les yeux", "Lever les bras"], "Savoir où sont partenaires et adversaires avant de recevoir permet de mieux choisir."],
+    ["Pour une frappe puissante, avec quelle partie du pied frappe-t-on ?", ["Le cou-de-pied (les lacets)", "La pointe", "Le talon", "La semelle"], "Les lacets donnent puissance et précision, cheville bloquée."],
+    ["Où placer le pied d'appui pour une frappe tendue et basse ?", ["À côté du ballon", "Très loin derrière le ballon", "Sur le ballon", "Devant le ballon à 1 mètre"], "Pied d'appui à côté du ballon et buste au-dessus : la frappe reste basse."],
+    ["Avec quelle partie de la tête fait-on une bonne tête ?", ["Le front", "Le sommet du crâne", "L'arrière de la tête", "La tempe"], "Le front est dur et plat : il donne direction et puissance, yeux ouverts."],
+    ["Comment amortir un ballon qui arrive en hauteur ?", ["Reculer légèrement la surface de contact au moment du contact", "Tendre la jambe vers le ballon", "Sauter le plus haut possible", "Le laisser rebondir plusieurs fois"], "En reculant la surface au contact, on absorbe la vitesse du ballon."],
+    ["En conduite de balle rapide dans un espace libre, comment joue-t-on ?", ["Ballon poussé devant soi, touches légères, tête levée", "Ballon collé au pied et tête baissée", "Arrêter le ballon à chaque pas", "Toujours avec la semelle"], "Dans l'espace libre, on pousse le ballon un peu plus loin pour aller vite, en levant la tête."],
+    ["À quoi sert une feinte ?", ["Déséquilibrer l'adversaire avant de partir de l'autre côté", "Perdre du temps", "Se reposer", "Montrer qu'on est fort au public"], "Une feinte efficace fait bouger le défenseur dans le mauvais sens."],
+    ["Pour un centre dangereux, où vise-t-on en général ?", ["Dans l'espace entre le gardien et les défenseurs", "Directement dans les mains du gardien", "Derrière le but", "Vers son propre camp"], "Le ballon qui file entre gardien et défenseurs est le plus difficile à défendre."],
+  ] },
+  { titre: "Physique, santé et récupération", theme: "Physique et santé", questions: [
+    ["Pourquoi s'échauffer avant chaque entraînement et chaque match ?", ["Préparer muscles et cœur et réduire le risque de blessure", "Pour fatiguer les muscles", "Ça ne sert à rien", "Seulement pour les gardiens"], "Un échauffement progressif (environ 15 à 20 minutes) prépare le corps à l'effort."],
+    ["Quand faut-il boire de l'eau ?", ["Avant, pendant et après l'effort, même sans avoir soif", "Seulement quand on a très soif", "Seulement après le match", "Jamais pendant le match"], "Quand on a soif, on est déjà un peu déshydraté. Avec la chaleur à Bamako, c'est encore plus important."],
+    ["Combien d'heures de sommeil par nuit visent les joueurs ?", ["Environ 8 heures", "4 heures", "2 heures", "12 heures minimum"], "Le sommeil est le premier outil de récupération : 7 à 9 heures par nuit."],
+    ["Quel repas avant un match ?", ["Un repas riche en glucides (riz, pâtes…) 3 à 4 heures avant", "Un gros repas gras juste avant", "Rien du tout de la journée", "Des sucreries à la mi-temps seulement"], "Les glucides donnent l'énergie. On mange assez tôt pour digérer avant le coup d'envoi."],
+    ["Juste après une entorse à la cheville, que faire ?", ["Arrêter, mettre du froid, comprimer et surélever la jambe", "Continuer à jouer pour « chauffer »", "Masser fort tout de suite", "Mettre de la chaleur"], "Repos, glace, compression, élévation, puis avis médical."],
+    ["Un joueur prend un choc à la tête et se sent étourdi. Que faire ?", ["Il sort et ne reprend pas avant un avis médical", "Il continue s'il en a envie", "Il boit de l'eau et revient", "On attend la mi-temps"], "En cas de doute sur une commotion, on sort le joueur : c'est une règle de sécurité."],
+    ["Les étirements longs et statiques, plutôt quand ?", ["Après l'effort, au retour au calme", "Juste avant un sprint", "Pendant le match", "Jamais"], "Avant l'effort, on préfère un échauffement dynamique. Les étirements longs viennent après."],
+    ["Quel est l'effet de l'alcool et du tabac sur un footballeur ?", ["Ils diminuent l'endurance et la récupération", "Ils améliorent le souffle", "Ils n'ont aucun effet", "Ils rendent plus rapide"], "Le tabac abîme le souffle, l'alcool gêne la récupération et le sommeil."],
+    ["Que faire en cas de douleur qui revient à chaque entraînement ?", ["Le dire au staff et consulter", "La cacher pour jouer", "Prendre des médicaments sans avis", "S'entraîner deux fois plus"], "Une douleur qui revient est un signal : mieux vaut la traiter tôt qu'avoir une longue blessure."],
+    ["À quoi sert le retour au calme après la séance ?", ["Faire redescendre le rythme cardiaque et commencer la récupération", "Fatiguer encore plus", "Remplacer l'échauffement", "Rien"], "Footing léger, marche et étirements doux aident le corps à récupérer."],
+  ] },
+  { titre: "Mental et comportement", theme: "Mental et comportement", questions: [
+    ["Tu viens de rater une passe facile. Quelle est la meilleure réaction ?", ["Penser tout de suite à l'action suivante", "Baisser la tête jusqu'à la fin", "Accuser un coéquipier", "Demander à sortir"], "Une erreur est déjà passée : la meilleure réponse est de réagir sur l'action suivante."],
+    ["Tu ne peux pas venir à l'entraînement. Que fais-tu ?", ["Je préviens le staff à l'avance (par exemple dans l'application)", "Je ne dis rien", "Je préviens après la séance", "Je demande à un fan de prévenir"], "Prévenir à l'avance permet au coach de préparer sa séance."],
+    ["L'arbitre prend une décision que tu trouves injuste. Que fais-tu ?", ["Je reste calme et je laisse le capitaine parler", "Je cours crier sur l'arbitre", "J'arrête de jouer", "Je me fais justice sur l'adversaire"], "Contester expose à un carton et fait perdre la concentration de toute l'équipe."],
+    ["Un adversaire est blessé au sol et ton équipe a le ballon. Le fair-play conseille…", ["De sortir le ballon pour qu'il soit soigné", "De continuer et marquer", "De le ramasser soi-même", "De protester"], "Mettre le ballon en touche pour un joueur blessé est un geste de respect, rendu ensuite par l'adversaire."],
+    ["Un coéquipier rate une occasion. Que lui dis-tu ?", ["Un encouragement : « La prochaine sera la bonne ! »", "Un reproche devant tout le monde", "Rien et je l'ignore", "Je demande au coach de le sortir"], "Une équipe qui s'encourage reste soudée et confiante."],
+    ["Avant de tirer un penalty, qu'est-ce qui aide le plus ?", ["Une routine : respirer, choisir son côté et s'y tenir", "Changer d'avis au dernier moment", "Regarder les supporters", "Tirer sans réfléchir"], "Une routine fixe réduit la pression et la peur de rater."],
+    ["Pourquoi se fixer des objectifs personnels précis ?", ["Pour savoir quoi travailler et mesurer ses progrès", "Pour impressionner les autres", "Ça ne sert à rien", "Pour éviter de s'entraîner"], "Un objectif clair (« réussir 8 passes sur 10 ») donne une direction à chaque séance."],
+    ["Après une défaite, quelle est la bonne attitude ?", ["Analyser calmement ce qui n'a pas marché et travailler", "Chercher un coupable", "Abandonner l'équipe", "Ne plus venir aux séances"], "La défaite apprend beaucoup si on l'analyse ensemble, sans chercher de coupable."],
+    ["Quel comportement montre de la discipline ?", ["Arriver à l'heure avec sa tenue complète", "Arriver en retard", "Oublier ses chaussures", "Partir avant la fin"], "La ponctualité et la préparation sont le respect du groupe et du coach."],
+    ["Pendant le match, à quoi sert de parler à ses partenaires ?", ["Donner des informations : « seul », « homme », « tourne »", "Se plaindre", "Discuter d'autre chose", "Gêner l'arbitre"], "Des mots courts et clairs aident le porteur à prendre la bonne décision."],
+  ] },
+  { titre: "Les postes et leurs rôles", theme: "Postes", questions: [
+    ["Quel est le premier rôle d'un milieu défensif (sentinelle) ?", ["Protéger sa défense et récupérer des ballons", "Marquer le plus de buts", "Rester collé à la ligne de touche", "Tirer tous les corners"], "La sentinelle couvre l'espace devant les défenseurs et relance proprement."],
+    ["Quand son équipe attaque, que peut faire un latéral ?", ["Monter pour donner de la largeur et centrer", "Rester toujours dans sa surface", "Aller dans les buts", "Sortir du terrain"], "Le latéral moderne participe à l'attaque, puis revient vite défendre."],
+    ["Que doit faire un attaquant quand son équipe perd le ballon ?", ["Gêner la relance adverse (premier défenseur)", "Attendre devant sans bouger", "Se reposer", "Contester l'arbitre"], "La défense commence par les attaquants : leur pressing oriente la relance adverse."],
+    ["Pour un gardien, pourquoi parler beaucoup à sa défense ?", ["Il voit tout le jeu et peut organiser les placements", "Pour se distraire", "Ce n'est pas son rôle", "Pour gêner les défenseurs"], "Le gardien voit le terrain devant lui : ses consignes aident la défense."],
+    ["Défenseur face à un attaquant rapide balle au pied : que faire ?", ["Garder une distance, rester sur les appuis et l'orienter vers l'extérieur", "Plonger tout de suite pour tacler", "Tourner le dos", "Reculer jusque dans le but"], "Se jeter permet à l'attaquant d'éliminer facilement. Il vaut mieux le ralentir et l'envoyer vers la touche."],
+    ["Quel est le rôle d'un meneur de jeu (numéro 10) ?", ["Créer des occasions par ses passes et ses déplacements", "Garder le but", "Rester devant sa surface", "Faire les rentrées de touche"], "Le 10 joue entre les lignes et donne la dernière passe."],
+    ["Sur un centre adverse, où le gardien doit-il se placer d'abord ?", ["Un peu en avant de sa ligne, au milieu, prêt à sortir", "Collé au premier poteau", "Hors de sa surface", "Sur sa ligne, accroupi"], "Bien placé, le gardien peut sortir capter le ballon ou revenir sur sa ligne."],
+    ["Un ailier qui reçoit le ballon face à son défenseur peut…", ["Provoquer en un contre un, centrer ou repiquer", "Toujours faire une passe en arrière", "Arrêter le jeu", "Tirer dans les tribunes"], "L'ailier crée le déséquilibre par la percussion et la vitesse."],
+    ["Défenseur central : quand le ballon est sur un côté, comment se placer ?", ["Se décaler vers le ballon en gardant la ligne compacte", "Rester au centre sans bouger", "Courir vers l'autre côté", "Sortir de la ligne seul"], "La ligne coulisse vers le ballon pour réduire les espaces."],
+    ["Pourquoi tous les joueurs doivent-ils savoir défendre ?", ["Parce que l'équipe défend et attaque ensemble", "Ce n'est pas utile", "Seulement pour le gardien", "Pour faire des fautes"], "Au football moderne, les 11 joueurs participent aux deux phases du jeu."],
+  ] },
+];
+function shuffleQ(q, expl) { const [txt, choix, ex] = q; const ord = choix.map((c, i) => ({ c, i, r: Math.random() })).sort((a, b) => a.r - b.r); return { q: txt, choix: ord.map(o => o.c), bonne: ord.findIndex(o => o.i === 0), expl: ex || "" }; }
+
+const qcmPub = () => (S.qcm || []).filter(q => q.publie);
+const qcmRepOf = (qid, pid) => (S.qcmrep || []).find(r => r.qcmId === qid && r.playerId === pid);
+const qcmPct = r => r && r.total ? Math.round(r.score * 100 / r.total) : 0;
+const qcmTone = p => p >= 80 ? "t-green" : p >= 50 ? "t-gold" : "t-red";
+const qcmLimite = q => q.limite ? `à rendre avant le ${fmtDate(q.limite)}` : "";
+const qcmExpire = q => q.limite && q.limite < today();
+const linkedPlayers = () => { const ids = new Set((S.comptes || []).map(c => c.playerId).filter(Boolean)); return S.players.filter(p => ids.has(p.id) && p.statut !== "Inactif"); };
+
+/* ---------- Direction : liste, éditeur, résultats ---------- */
+function vQcm() {
+  const list = [...(S.qcm || [])].sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+  const nb = linkedPlayers().length;
+  const btns = `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="openQcmEdit()">${I.plus} Nouveau QCM</button><button class="btn gold" onclick="openQcmModeles()">QCM prêts à l'emploi</button>${S.iaDisponible ? `<button class="btn ghost" onclick="openQcmIA()">✨ Créer avec l'IA</button>` : ""}</div>`;
+  return head("QCM des joueurs", "Questionnaires sur le football, à faire sur le téléphone. La correction est automatique.", btns) +
+    (list.length ? `<div class="qcm-list">${list.map(q => {
+      const reps = (S.qcmrep || []).filter(r => r.qcmId === q.id); const moy = reps.length ? Math.round(reps.reduce((s, r) => s + qcmPct(r), 0) / reps.length) : null;
+      return `<div class="card qcm-item"><div class="qcm-top"><div><b style="font-size:17px">${esc(q.titre || "QCM")}</b><br><small class="muted">${esc(q.theme || "")} · ${(q.questions || []).length} questions${q.limite ? " · " + qcmLimite(q) : ""}</small></div>${q.publie ? `<span class="tag t-green">Publié</span>` : `<span class="tag t-grey">Brouillon</span>`}</div>
+        ${q.publie ? `<div class="qcm-stat"><div class="qcm-bar"><i style="width:${nb ? Math.round(reps.length * 100 / nb) : 0}%"></i></div><small><b>${reps.length}</b> joueur(s) sur ${nb} ont répondu${moy !== null ? ` · moyenne <b>${moy} %</b>` : ""}</small></div>` : `<small class="muted">Pas encore visible par les joueurs.</small>`}
+        <div class="qcm-acts"><button class="btn sm" onclick="openQcmRes('${q.id}')">Résultats</button><button class="btn ghost sm" onclick="openQcmEdit('${q.id}')">${I.edit} Modifier</button>${q.publie ? "" : `<button class="btn gold sm" onclick="qcmPublier('${q.id}')">Publier</button>`}<button class="btn ghost sm" onclick="askDelete('qcm','${q.id}')">${I.trash}</button></div></div>`;
+    }).join("")}</div>` : `<div class="card">${empty("Aucun QCM pour le moment. Commencez par un <b>QCM prêt à l'emploi</b> : 7 questionnaires de 10 questions (règles, tactique, technique, santé, mental, postes).", "check")}</div>`) +
+    (nb ? "" : `<div class="banner" style="margin-top:16px">Seuls les joueurs qui ont un compte relié à leur fiche peuvent répondre. Créez les accès dans Paramètres → Comptes.</div>`);
+}
+async function qcmPublier(id) { const q = S.qcm.find(x => x.id === id); if (!q) return; if (!(q.questions || []).length) return toast("Ajoutez au moins une question"); await saveItem("qcm", { ...q, publie: true }); toast("QCM publié : les joueurs sont prévenus 📲"); }
+function openQcmModeles() {
+  $("#modal").classList.add("wide");
+  $("#modal").innerHTML = `<header><h2>QCM prêts à l'emploi</h2><button class="icon-btn" onclick="closeModal()">${I.x}</button></header><div class="body" style="display:block"><p class="muted" style="margin-top:0">Choisissez un questionnaire : il est ajouté en brouillon, vous pouvez le relire et le modifier avant de le publier.</p>
+    <div class="list">${QCM_MODELES.map((m, i) => { const deja = (S.qcm || []).some(q => q.titre === m.titre); return `<div class="li"><div><b>${esc(m.titre)}</b><br><small class="muted">${esc(m.theme)} · ${m.questions.length} questions</small></div><button class="btn ${deja ? "ghost" : "gold"} sm" onclick="qcmFromModele(${i})">${deja ? "Ajouter encore" : "Ajouter"}</button></div>`; }).join("")}</div></div>`;
+  $("#ov").classList.add("open");
+}
+async function qcmFromModele(i) {
+  const m = QCM_MODELES[i]; const q = { id: uid(), titre: m.titre, theme: m.theme, questions: m.questions.map(x => shuffleQ(x)), publie: false, limite: "", date: nowIso() };
+  closeModal(); await saveItem("qcm", q); toast("QCM ajouté en brouillon"); openQcmEdit(q.id);
+}
+function openQcmIA() {
+  $("#modal").innerHTML = `<header><h2>✨ Créer un QCM avec l'IA</h2><button class="icon-btn" onclick="closeModal()">${I.x}</button></header><div class="body">
+    <label class="full">Sujet du QCM<input class="input" id="iaT" placeholder="Ex. : le pressing, le hors-jeu, le rôle du latéral…"></label>
+    <label>Niveau<select class="input" id="iaN"><option>Joueurs seniors amateurs</option><option>Jeunes (U15 – U17)</option><option>Enfants (U11 – U13)</option><option>Joueurs confirmés</option></select></label>
+    <label>Nombre de questions<select class="input" id="iaC"><option>5</option><option selected>10</option><option>15</option></select></label>
+    <p class="full muted" style="margin:0;font-size:13px">L'IA prépare un brouillon. <b>Relisez chaque question</b> avant de publier : l'IA peut se tromper.</p></div>
+    <footer><button class="btn ghost" onclick="closeModal()">Annuler</button><button class="btn gold" id="iaGo" onclick="qcmIA()">Créer le QCM</button></footer>`;
+  $("#ov").classList.add("open"); setTimeout(() => { const e = document.getElementById("iaT"); if (e) e.focus(); }, 50);
+}
+async function qcmIA() {
+  const theme = $("#iaT").value.trim(); if (!theme) return toast("Indiquez le sujet du QCM");
+  const b = $("#iaGo"); b.disabled = true; b.textContent = "L'IA écrit le QCM… (jusqu'à 1 minute)";
+  try {
+    const d = await api("POST", "qcm-ia", { theme, niveau: $("#iaN").value, n: +$("#iaC").value });
+    const q = { id: uid(), titre: d.titre || theme, theme: "Autre", questions: d.questions, publie: false, limite: "", date: nowIso() };
+    closeModal(); await saveItem("qcm", q); toast("Brouillon créé : relisez-le avant de publier"); openQcmEdit(q.id);
+  } catch (e) { apiErr(e); b.disabled = false; b.textContent = "Créer le QCM"; }
+}
+let QE = null;
+function openQcmEdit(id) {
+  const q = id ? S.qcm.find(x => x.id === id) : null;
+  QE = q ? JSON.parse(JSON.stringify(q)) : { id: uid(), titre: "", theme: "Tactique", questions: [{ q: "", choix: ["", "", ""], bonne: 0, expl: "" }], publie: false, limite: "", date: nowIso() };
+  $("#modal").classList.add("wide"); qeRender(); $("#ov").classList.add("open");
+}
+function qeRender() {
+  const nRep = (S.qcmrep || []).filter(r => r.qcmId === QE.id).length;
+  $("#modal").innerHTML = `<header><h2>${S.qcm.some(x => x.id === QE.id) ? "Modifier le QCM" : "Nouveau QCM"}</h2><button class="icon-btn" onclick="closeModal()">${I.x}</button></header>
+  <div class="body">
+    <label class="full">Titre<input class="input" value="${esc(QE.titre)}" oninput="QE.titre=this.value" placeholder="Ex. : Le pressing"></label>
+    <label>Thème<select class="input" onchange="QE.theme=this.value">${QCM_THEMES.map(t => `<option ${t === QE.theme ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+    <label>Date limite (facultatif)<input class="input" type="date" value="${esc(QE.limite || "")}" onchange="QE.limite=this.value"></label>
+    ${nRep ? `<div class="full banner" style="margin:0">${nRep} joueur(s) ont déjà répondu. Si vous changez les bonnes réponses, leurs notes ne sont pas recalculées.</div>` : ""}
+    <div class="full qe-list">${QE.questions.map((x, i) => `<div class="qe-q"><div class="qe-h"><b>Question ${i + 1}</b><span><button class="icon-btn" title="Monter" ${i ? "" : "disabled"} onclick="qeMove(${i},-1)">↑</button><button class="icon-btn" title="Descendre" ${i < QE.questions.length - 1 ? "" : "disabled"} onclick="qeMove(${i},1)">↓</button><button class="icon-btn" title="Supprimer la question" onclick="qeDel(${i})">${I.trash}</button></span></div>
+      <textarea class="input" rows="2" placeholder="Écrivez la question" oninput="QE.questions[${i}].q=this.value">${esc(x.q)}</textarea>
+      <small class="muted">Cochez la bonne réponse :</small>
+      ${x.choix.map((c, j) => `<div class="qe-c"><input type="radio" name="qe${i}" aria-label="Bonne réponse" ${x.bonne === j ? "checked" : ""} onchange="QE.questions[${i}].bonne=${j};qeRender()"><input class="input ${x.bonne === j ? "qe-ok" : ""}" value="${esc(c)}" placeholder="Réponse ${j + 1}" oninput="QE.questions[${i}].choix[${j}]=this.value">${x.choix.length > 2 ? `<button class="icon-btn" title="Retirer cette réponse" onclick="qeDelC(${i},${j})">${I.x}</button>` : ""}</div>`).join("")}
+      ${x.choix.length < 5 ? `<button class="btn ghost sm" onclick="QE.questions[${i}].choix.push('');qeRender()">${I.plus} Ajouter une réponse</button>` : ""}
+      <input class="input" value="${esc(x.expl || "")}" placeholder="Explication montrée après la correction (facultatif)" oninput="QE.questions[${i}].expl=this.value">
+    </div>`).join("")}</div>
+    <div class="full"><button class="btn ghost" onclick="QE.questions.push({q:'',choix:['','',''],bonne:0,expl:''});qeRender()">${I.plus} Ajouter une question</button></div>
+  </div>
+  <footer><button class="btn ghost" onclick="closeModal()">Annuler</button><button class="btn ghost" onclick="qeSave(false)">Enregistrer${QE.publie ? "" : " le brouillon"}</button>${QE.publie ? "" : `<button class="btn gold" onclick="qeSave(true)">Publier</button>`}</footer>`;
+}
+function qeMove(i, d) { const a = QE.questions; [a[i], a[i + d]] = [a[i + d], a[i]]; qeRender(); }
+function qeDel(i) { QE.questions.splice(i, 1); if (!QE.questions.length) QE.questions.push({ q: "", choix: ["", "", ""], bonne: 0, expl: "" }); qeRender(); }
+function qeDelC(i, j) { const x = QE.questions[i]; x.choix.splice(j, 1); if (x.bonne === j) x.bonne = 0; else if (x.bonne > j) x.bonne--; qeRender(); }
+async function qeSave(publier) {
+  const qs = QE.questions.map(x => ({ ...x, q: x.q.trim(), choix: x.choix.map(c => c.trim()) }));
+  if (!QE.titre.trim()) return toast("Donnez un titre au QCM");
+  for (let i = 0; i < qs.length; i++) {
+    const x = qs[i]; if (!x.q) return toast(`Question ${i + 1} : écrivez la question`);
+    if (x.choix.filter(Boolean).length < 2) return toast(`Question ${i + 1} : il faut au moins 2 réponses`);
+    if (!x.choix[x.bonne]) return toast(`Question ${i + 1} : la bonne réponse est vide`);
+    const ok = x.choix[x.bonne]; x.choix = x.choix.filter(Boolean); x.bonne = x.choix.indexOf(ok);
+  }
+  const q = { ...QE, titre: QE.titre.trim(), questions: qs, publie: QE.publie || publier };
+  closeModal(); await saveItem("qcm", q); toast(publier ? "QCM publié : les joueurs sont prévenus 📲" : "QCM enregistré");
+}
+function openQcmRes(id) {
+  const q = S.qcm.find(x => x.id === id); if (!q) return;
+  const ps = linkedPlayers(); const reps = (S.qcmrep || []).filter(r => r.qcmId === id);
+  const rows = ps.map(p => ({ p, r: reps.find(r => r.playerId === p.id) })).sort((a, b) => (b.r ? qcmPct(b.r) + 1 : 0) - (a.r ? qcmPct(a.r) + 1 : 0));
+  reps.filter(r => !ps.some(p => p.id === r.playerId) && pById(r.playerId)).forEach(r => rows.push({ p: pById(r.playerId), r }));
+  const qs = q.questions || [];
+  $("#modal").classList.add("wide");
+  $("#modal").innerHTML = `<header><h2>${esc(q.titre)}</h2><button class="icon-btn" onclick="closeModal()">${I.x}</button></header><div class="body" style="display:block">
+    <h3 style="margin:0 0 8px">Joueurs</h3>
+    ${rows.length ? `<div class="list">${rows.map(({ p, r }) => `<div class="li"><div style="display:flex;gap:10px;align-items:center">${avatar(p, 34)}<div><b>${esc(p.prenom)} ${esc(p.nom)}</b><br><small class="muted">${r ? "Rendu " + ago(r.date) : "Pas encore répondu"}</small></div></div>${r ? `<div style="display:flex;gap:6px;align-items:center"><span class="tag ${qcmTone(qcmPct(r))}">${r.score}/${r.total}</span><button class="btn ghost sm" onclick="openQcmCorr('${q.id}','${p.id}')">Détail</button><button class="btn ghost sm" title="Effacer sa réponse pour qu'il recommence" onclick="qcmRefaire('${r.id}')">Refaire</button></div>` : `<span class="tag t-grey">—</span>`}</div>`).join("")}</div>` : empty("Aucun joueur n'a de compte relié à sa fiche.", "users")}
+    ${reps.length ? `<h3 style="margin:18px 0 8px">Réussite par question</h3><div class="list">${qs.map((x, i) => { const ok = reps.filter(r => r.reponses[i] === x.bonne).length, pc = Math.round(ok * 100 / reps.length); return `<div class="li" style="align-items:flex-start;gap:12px"><div style="flex:1"><b>${i + 1}. ${esc(x.q)}</b><br><small class="muted">Bonne réponse : ${esc(x.choix[x.bonne] || "")}</small></div><span class="tag ${qcmTone(pc)}">${pc} %</span></div>`; }).join("")}</div><p class="muted" style="font-size:13px">Les questions en rouge sont à retravailler à l'entraînement.</p>` : ""}
+  </div>`;
+  $("#ov").classList.add("open");
+}
+async function qcmRefaire(rid) {
+  if (!confirm("Effacer la réponse de ce joueur ? Il pourra refaire le QCM.")) return;
+  const r = S.qcmrep.find(x => x.id === rid); await removeItem("qcmrep", rid); if (r) openQcmRes(r.qcmId); toast("Le joueur peut refaire le QCM");
+}
+
+/* ---------- Joueur : liste, passage du QCM, correction ---------- */
+function vPQcm() {
+  const pid = myCompte().playerId; const list = [...qcmPub()].sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+  const afaire = list.filter(q => !qcmRepOf(q.id, pid)), faits = list.filter(q => qcmRepOf(q.id, pid));
+  const moy = faits.length ? Math.round(faits.reduce((s, q) => s + qcmPct(qcmRepOf(q.id, pid)), 0) / faits.length) : null;
+  return `<div class="top"><div><h1>Mes QCM</h1><p>Testez vos connaissances du football. La correction s'affiche tout de suite.</p></div></div>` + (pid || PREVIEW ? "" : needLink()) +
+    (faits.length ? `<div class="grid three kpi3" style="margin-bottom:16px"><div class="card kpi accent"><div class="lab">QCM terminés</div><div class="val">${faits.length}</div><div class="sub">sur ${list.length}</div></div><div class="card kpi"><div class="lab">Ma moyenne</div><div class="val">${moy} %</div><div class="sub">bonnes réponses</div></div><div class="card kpi"><div class="lab">À faire</div><div class="val">${afaire.length}</div><div class="sub">questionnaire(s)</div></div></div>` : "") +
+    `<div class="card"><h3>À faire</h3>${afaire.length ? `<div class="list">${afaire.map(q => `<div class="li"><div><b>${esc(q.titre)}</b><br><small class="muted">${esc(q.theme || "")} · ${(q.questions || []).length} questions${q.limite ? " · " + qcmLimite(q) : ""}</small></div>${qcmExpire(q) ? `<span class="tag t-grey">Date passée</span>` : `<button class="btn gold sm" onclick="openQcmRun('${q.id}')">${QRUN && QRUN.id === q.id ? "Continuer" : "Commencer"}</button>`}</div>`).join("")}</div>` : empty(list.length ? "Bravo, vous avez fait tous les QCM ! 👏" : "Aucun QCM pour le moment. Vous serez prévenu dès qu'un nouveau est publié.", "check")}</div>` +
+    (faits.length ? `<div class="card" style="margin-top:16px"><h3>Terminés</h3><div class="list">${faits.map(q => { const r = qcmRepOf(q.id, pid); return `<div class="li"><div><b>${esc(q.titre)}</b><br><small class="muted">${esc(q.theme || "")} · rendu ${ago(r.date)}</small></div><div style="display:flex;gap:6px;align-items:center"><span class="tag ${qcmTone(qcmPct(r))}">${r.score}/${r.total}</span><button class="btn ghost sm" onclick="openQcmCorr('${q.id}')">Correction</button></div></div>`; }).join("")}</div></div>` : "");
+}
+function qcmHomeCard() {
+  const pid = myCompte().playerId; if (!pid && !PREVIEW) return "";
+  const af = qcmPub().filter(q => !qcmRepOf(q.id, pid) && !qcmExpire(q)); if (!af.length) return "";
+  return `<div class="card qcm-home" style="margin-bottom:16px"><div style="display:flex;gap:12px;align-items:center"><span style="font-size:30px">📝</span><div style="flex:1"><b>${af.length === 1 ? "Un QCM vous attend" : af.length + " QCM vous attendent"}</b><br><small class="muted">${esc(af[0].titre)} · ${(af[0].questions || []).length} questions${af[0].limite ? " · " + qcmLimite(af[0]) : ""}</small></div><button class="btn gold sm" onclick="openQcmRun('${af[0].id}')">Commencer</button></div></div>`;
+}
+let QRUN = null;
+function openQcmRun(id) {
+  const q = qcmPub().find(x => x.id === id); if (!q) return;
+  if (!QRUN || QRUN.id !== id) QRUN = { id, i: 0, rep: (q.questions || []).map(() => -1) };
+  $("#modal").classList.add("wide"); qrRender(); $("#ov").classList.add("open");
+}
+function qrRender() {
+  const q = qcmPub().find(x => x.id === QRUN.id); const qs = q.questions || []; const i = QRUN.i, x = qs[i], n = qs.length, fini = !QRUN.rep.includes(-1);
+  $("#modal").innerHTML = `<header><h2>${esc(q.titre)}</h2><button class="icon-btn" onclick="closeModal()">${I.x}</button></header><div class="body" style="display:block">
+    <div class="qr-prog"><span>Question ${i + 1} sur ${n}</span><small class="muted">${QRUN.rep.filter(r => r >= 0).length} réponse(s) donnée(s)</small></div>
+    <div class="qcm-bar" style="margin-bottom:16px"><i style="width:${Math.round((i + 1) * 100 / n)}%"></i></div>
+    <p class="qr-q">${esc(x.q)}</p>
+    <div class="qr-choix">${x.choix.map((c, j) => `<button class="qr-c ${QRUN.rep[i] === j ? "on" : ""}" onclick="QRUN.rep[${i}]=${j};${i < n - 1 ? "QRUN.i++;" : ""}qrRender()"><span class="qr-l">${"ABCDE"[j]}</span><span>${esc(c)}</span></button>`).join("")}</div>
+    <div class="qr-dots">${qs.map((_, k) => `<button class="qr-d ${k === i ? "cur" : ""} ${QRUN.rep[k] >= 0 ? "done" : ""}" aria-label="Question ${k + 1}" onclick="QRUN.i=${k};qrRender()">${k + 1}</button>`).join("")}</div>
+  </div>
+  <footer style="justify-content:space-between"><button class="btn ghost" ${i ? "" : "disabled"} onclick="QRUN.i--;qrRender()">← Précédente</button>${fini ? `<button class="btn gold" id="qrGo" onclick="qcmRendre()">Rendre mes réponses</button>` : i < n - 1 ? `<button class="btn ghost" onclick="QRUN.i++;qrRender()">Suivante →</button>` : `<button class="btn ghost" onclick="QRUN.i=QRUN.rep.indexOf(-1);qrRender()">Question sans réponse →</button>`}</footer>`;
+}
+async function qcmRendre() {
+  if (PREVIEW) { toast("Aperçu : envoi désactivé"); return; }
+  const b = $("#qrGo"); b.disabled = true; b.textContent = "Envoi…";
+  try {
+    const d = await api("POST", `qcm/${QRUN.id}/repondre`, { reponses: QRUN.rep });
+    S.qcm = S.qcm.map(x => x.id === QRUN.id ? d.qcm : x); S.qcmrep = [...(S.qcmrep || []).filter(r => r.id !== d.rep.id), d.rep];
+    const id = QRUN.id; QRUN = null; openQcmCorr(id, null, true); render();
+  } catch (e) { apiErr(e); b.disabled = false; b.textContent = "Rendre mes réponses"; }
+}
+function openQcmCorr(id, pid, juste) {
+  const q = S.qcm.find(x => x.id === id); pid = pid || myCompte().playerId; const r = qcmRepOf(id, pid); if (!q || !r) return;
+  const pc = qcmPct(r), p = pById(pid);
+  const msg = pc === 100 ? "Parfait ! 🏆" : pc >= 80 ? "Excellent ! 👏" : pc >= 50 ? "Bien joué, continuez ! 💪" : "Relisez la correction, ça viendra ! 📚";
+  $("#modal").classList.add("wide");
+  $("#modal").innerHTML = `<header><h2>${juste ? "Résultat" : "Correction"} · ${esc(q.titre)}</h2><button class="icon-btn" onclick="closeModal()">${I.x}</button></header><div class="body" style="display:block">
+    <div class="qr-score ${qcmTone(pc)}"><div class="big">${r.score}<small>/${r.total}</small></div><div><b>${IS_STAFF && p ? esc(p.prenom + " " + p.nom) + " · " : ""}${pc} % de bonnes réponses</b><br>${IS_STAFF && !PREVIEW ? "" : msg}</div></div>
+    ${(q.questions || []).map((x, i) => { const a = r.reponses[i], ok = a === x.bonne; return `<div class="qc-q ${ok ? "ok" : "ko"}"><b>${i + 1}. ${esc(x.q)}</b>
+      <div>${ok ? "✅" : "❌"} ${IS_STAFF ? "Réponse" : "Votre réponse"} : ${esc(x.choix[a] ?? "—")}</div>${ok ? "" : `<div>✔️ Bonne réponse : <b>${esc(x.choix[x.bonne] || "")}</b></div>`}${x.expl ? `<small class="muted">${esc(x.expl)}</small>` : ""}</div>`; }).join("")}
+  </div><footer><button class="btn" onclick="closeModal()">Fermer</button></footer>`;
+  $("#ov").classList.add("open");
+}
 /* ================= Matchs ================= */
 function vMatches() {
   let list = sortedMatches();
