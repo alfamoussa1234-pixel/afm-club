@@ -37,7 +37,7 @@ const KEY = SECRET && SECRET.length >= 16 ? SECRET : crypto.randomBytes(32).toSt
 /* ------------------------------------------------------------------ */
 const LIBRARY_COLS = ["histoire", "trophees", "membres", "galerie"];
 // Gérées par l'administration ET les dirigeants
-const STAFF_COLS = ["players", "matches", "trainings", "annonces", "decisions", "evaluations", "boutique", ...LIBRARY_COLS];
+const STAFF_COLS = ["players", "matches", "trainings", "annonces", "decisions", "evaluations", "boutique", "qcm", "qcmrep", ...LIBRARY_COLS];
 // Gérées uniquement par l'administrateur
 const ADMIN_ONLY_COLS = ["finances"];
 const DATA_COLS = [...STAFF_COLS, ...ADMIN_ONLY_COLS];
@@ -271,6 +271,15 @@ const isObj = v => v && typeof v === "object" && !Array.isArray(v);
 const validId = id => typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id);
 const newId = () => Date.now().toString(36) + crypto.randomBytes(4).toString("hex");
 const clean = s => String(s ?? "").trim().slice(0, 2000);
+const QCM_THEMES = ["Règles du jeu", "Tactique", "Technique", "Physique et santé", "Mental et comportement", "Postes", "Autre"];
+function cleanQcm(d) {
+  const qs = (Array.isArray(d.questions) ? d.questions : []).slice(0, 40).map(x => {
+    const choix = (Array.isArray(x && x.choix) ? x.choix : []).map(c => clean(c).slice(0, 200)).filter(Boolean).slice(0, 5);
+    const bonne = Math.floor(+(x && x.bonne)); 
+    return { q: clean(x && x.q).slice(0, 400), choix, bonne: bonne >= 0 && bonne < choix.length ? bonne : 0, expl: clean(x && x.expl).slice(0, 500) };
+  }).filter(x => x.q && x.choix.length >= 2);
+  return { titre: clean(d.titre).slice(0, 120), theme: QCM_THEMES.includes(d.theme) ? d.theme : "Autre", questions: qs, publie: !!d.publie, limite: /^\d{4}-\d{2}-\d{2}$/.test(String(d.limite || "")) ? d.limite : "", date: clean(d.date).slice(0, 40) };
+}
 
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json", ".json": "application/json" };
 async function serveStatic(req, res, pathname) {
@@ -337,6 +346,7 @@ async function stateFor(user) {
     const pubEval = new Set(out.players.filter(p => p.profilPublic && p.evalPublique).map(p => p.id)), lastEv = {};
     (A("evaluations")).filter(e => pubEval.has(e.playerId)).forEach(e => { if (!lastEv[e.playerId] || String(e.date) > String(lastEv[e.playerId].date)) lastEv[e.playerId] = { id: e.id, playerId: e.playerId, date: e.date, notes: e.notes }; });
     out.trainings = []; out.decisions = []; out.comptes = []; out.evaluations = Object.values(lastEv);
+    out.qcm = []; out.qcmrep = [];
     return out;
   }
   out.annonces = annonces;
@@ -361,11 +371,18 @@ async function stateFor(user) {
     out.iaDisponible = !!AI_KEY;
     out.videosDisponible = R2.ok;
     out.evaluations = A("evaluations");
+    out.qcm = A("qcm"); out.qcmrep = A("qcmrep");
     out.stockage = store.kind;
     return out;
   }
   // joueur
   out.suggestions = [];
+  { // QCM : les bonnes réponses ne partent qu'une fois le QCM rendu
+    const reps = user.playerId ? A("qcmrep").filter(r => r.playerId === user.playerId) : [];
+    const fait = new Set(reps.map(r => r.qcmId));
+    out.qcmrep = reps;
+    out.qcm = A("qcm").filter(q => q.publie).map(q => fait.has(q.id) ? q : { ...q, questions: (q.questions || []).map(({ bonne, expl, ...r }) => r) });
+  }
   out.evaluations = (A("evaluations")).filter(e => e.playerId === user.playerId);
   out.matches = out.matches.map(m => { const r = m.reponses && m.reponses[user.playerId]; const o = { ...m, reponses: r ? { [user.playerId]: r } : {} }; if (m.compo && m.compo.public === false) o.compo = null; return o; });
   out.players = out.players.map(p => p.id === user.playerId ? p : (({ blessure, retourPrevu, notes, ...rest }) => rest)(p));
@@ -742,6 +759,9 @@ async function pushHooks(col, old, d, user) {
   }
   if (col === "matches" && !old && d.adversaire && !pronoFerme(d) && d.date && d.date >= new Date().toISOString().slice(0, 10))
     notify(await usersWhere(u => u.role === "fan"), { title: `🔮 Nouveau match : ${nom} – ${d.adversaire}`, body: "Faites votre pronostic dans l'application et gagnez des points au classement des supporters !", url: "/#accueil", tag: "prono-" + d.id });
+  if (col === "qcm" && d.publie && !(old && old.publie)) {
+    notify(await usersWhere(u => u.role === "joueur"), { title: `📝 Nouveau QCM : ${d.titre || "Quiz"}`, body: `${(d.questions || []).length} questions · ${d.theme || ""}${d.limite ? " · à rendre avant le " + d.limite.split("-").reverse().join("/") : ""}`, url: "/#qcm" });
+  }
   if (col === "annonces" && !old) {
     const ids = await usersWhere(u => u.id !== user.id && (d.public === true || u.role !== "fan"));
     notify(ids, { title: `${d.priorite === "Urgent" ? "🚨" : "📢"} ${d.titre || "Nouvelle annonce"}`, body: String(d.message || "").slice(0, 140), url: "/#annonces" });
@@ -977,6 +997,57 @@ async function api(req, res, pathname) {
     const mt = await store.get("matches", seg[1]); const st = mt && mt.stream;
     if (!st || !st.id) return send(res, 200, { actif: false, id: "" });
     return send(res, 200, { actif: !!st.actif && !!live, coupe: !!st.actif, id: st.id, ext: st.ext, mime: st.mime, last: live ? live.last : (+st.last >= 0 ? +st.last : -1), base: `${R2.pub}/live/${seg[1]}/${st.id}/` });
+  }
+
+  // ---- QCM des joueurs : rendre ses réponses (correction faite par le serveur) ----
+  if (m === "POST" && seg[0] === "qcm" && validId(seg[1]) && seg[2] === "repondre") {
+    if (user.role !== "joueur") return fail(res, 403, "Les QCM sont réservés aux joueurs.");
+    if (!user.playerId) return fail(res, 400, "Votre compte n'est pas encore relié à votre fiche joueur : demandez au staff.");
+    const q = await store.get("qcm", seg[1]); if (!q || !q.publie) return fail(res, 404, "QCM introuvable");
+    if (q.limite && String(q.limite) < new Date().toISOString().slice(0, 10)) return fail(res, 400, "La date limite de ce QCM est passée.");
+    if (limited("qcm:" + user.id, 30, 60 * 60e3)) return fail(res, 429, "Trop d'envois, réessayez plus tard");
+    hit("qcm:" + user.id);
+    const b = await readBody(req, 8e3); const qs = q.questions || [];
+    const reps = Array.isArray(b.reponses) ? b.reponses : [];
+    if (reps.length !== qs.length) return fail(res, 400, "Répondez à toutes les questions.");
+    const reponses = reps.map((r, i) => { const n = Math.floor(+r); return n >= 0 && n < (qs[i].choix || []).length ? n : -1; });
+    if (reponses.includes(-1)) return fail(res, 400, "Répondez à toutes les questions.");
+    const id = `${seg[1]}_${user.playerId}`.slice(0, 64);
+    let doc = null;
+    await withLock("qcmrep:" + id, async () => {
+      if (await store.get("qcmrep", id)) return;
+      const score = reponses.filter((r, i) => r === +qs[i].bonne).length;
+      doc = { qcmId: seg[1], playerId: user.playerId, userId: user.id, reponses, score, total: qs.length, date: new Date().toISOString() };
+      await store.put("qcmrep", id, doc);
+    });
+    if (!doc) return fail(res, 400, "Vous avez déjà répondu à ce QCM.");
+    const p = await store.get("players", user.playerId);
+    notify(await staffIds(), { title: `📝 QCM rendu : ${p ? p.prenom + " " + p.nom : user.nom || user.username}`, body: `${q.titre || "QCM"} · ${doc.score}/${doc.total}`, url: "/#qcm", tag: "qcm-" + seg[1] });
+    return send(res, 200, { ok: true, rep: { id, ...doc }, qcm: q });
+  }
+  // ---- QCM : génération par l'IA (staff) ----
+  if (m === "POST" && seg[0] === "qcm-ia" && !seg[1]) {
+    if (!isStaff(user)) return fail(res, 403, "Réservé à la direction");
+    if (!AI_KEY) return fail(res, 400, "L'IA n'est pas configurée (clé GEMINI_API_KEY sur Render).");
+    if (limited("qcmia:" + user.id, 20, 60 * 60e3)) return fail(res, 429, "Trop de demandes, réessayez dans un moment");
+    hit("qcmia:" + user.id);
+    const b = await readBody(req, 4e3);
+    const theme = clean(b.theme).slice(0, 200) || "Football", niveau = clean(b.niveau).slice(0, 60) || "joueurs amateurs", n = Math.max(3, Math.min(15, Math.floor(+b.n) || 10));
+    const prompt = `Tu es un éducateur de football diplômé. Rédige en français un QCM de ${n} questions pour des joueurs d'un club de football au Mali (${niveau}).
+Thème : ${theme}.
+Règles :
+- Questions concrètes, utiles sur le terrain, exactes (Lois du jeu IFAB actuelles pour l'arbitrage).
+- 4 choix par question, une seule bonne réponse, les mauvaises réponses plausibles.
+- Une explication courte (1 à 2 phrases) pour chaque question.
+- Langage simple.
+Réponds UNIQUEMENT avec du JSON valide, sans texte autour, de la forme :
+{"titre":"...","questions":[{"q":"...","choix":["...","...","...","..."],"bonne":0,"expl":"..."}]}
+"bonne" est l'indice (0 à 3) de la bonne réponse ; varie sa position.`;
+    const txt = await askClaude(prompt, 4000, 90000);
+    let d = null; try { const a = txt.indexOf("{"), z = txt.lastIndexOf("}"); d = JSON.parse(txt.slice(a, z + 1)); } catch (e) {}
+    const out = cleanQcm(d || {});
+    if (!out.questions.length) return fail(res, 502, "L'IA n'a pas donné un QCM lisible, réessayez.");
+    return send(res, 200, { titre: out.titre || theme, questions: out.questions });
   }
 
   // ---- Jeu des supporters : pronostic et vote pour l'homme du match ----
@@ -1451,6 +1522,7 @@ N'invente aucune information (pas de prix, de sponsor ou de joueur non mentionn�
         if (data.youtube && !YT_RE.test(String(data.youtube))) return fail(res, 400, "Lien YouTube invalide");
         if (!data.photo && !data.videoKey && !data.youtube) return fail(res, 400, "Élément de galerie vide");
       }
+      if (seg[1] === "qcm") Object.assign(data, cleanQcm(data));
       if (seg[1] === "boutique") for (const k of SHOP_PHOTOS.slice(1)) { if (data[k] && !validId(data[k])) return fail(res, 400, "Photo invalide"); }
       if (seg[1] === "boutique") { data.prix = Math.max(0, +data.prix || 0); data.stock = data.stock === "" || data.stock == null || isNaN(+data.stock) ? "" : Math.max(0, Math.floor(+data.stock)); }
       if (seg[1] === "matches") await withLock("matches:" + seg[2], async () => { const cur = await store.get("matches", seg[2]); if (cur && cur.reponses) data.reponses = cur.reponses; else delete data.reponses; if (cur && cur.stream) data.stream = cur.stream; else delete data.stream; await store.put("matches", seg[2], data); });
