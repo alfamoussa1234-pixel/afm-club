@@ -258,6 +258,23 @@ body.cam-open #ov{z-index:300}body.cam-open .toast{z-index:400;bottom:120px}
 .cam-warn{position:absolute;left:12px;right:12px;bottom:90px;background:rgba(180,83,9,.92);color:#fff;border-radius:10px;padding:8px 12px;font-size:13px;z-index:2}
 .wv-msg{position:absolute;inset:0;display:grid;place-items:center;color:#fff;font-size:15px;pointer-events:none}
 .phase-card{margin-top:12px;padding:12px}.ph-steps{display:flex;gap:4px;flex-wrap:wrap}.ph-step{font-size:12px;padding:4px 9px;border-radius:20px;background:#eef0f6;color:#6b7090;font-weight:600}.ph-step.done{background:#dcfce7;color:#166534}.ph-step.on{background:var(--pri);color:#fff}
+.jeu-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-bottom:16px}
+.jeu-card{display:flex;flex-direction:column;gap:12px;border-top:4px solid var(--gold)}
+.jeu-h{display:flex;gap:12px;align-items:center}.jeu-h small{color:var(--muted,#6b7090)}.jeu-ic{font-size:30px;line-height:1}
+.jeu-note{margin:0;font-size:14px;color:var(--muted,#555)}
+.pr-row{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}
+.pr-team{font-weight:800;font-size:15px;flex:1;min-width:70px;text-align:center}
+.pr-step{display:flex;flex-direction:column;align-items:center;gap:4px}
+.pr-b{width:44px;height:36px;border-radius:10px;border:1px solid var(--line,#e2e4ef);background:#fff;font-size:22px;font-weight:700;color:var(--pri);cursor:pointer}
+.pr-n{font-size:34px;line-height:1;font-family:"Barlow Condensed",Inter,sans-serif;min-width:40px;text-align:center}
+.pr-sep{font-size:28px;font-weight:800;color:var(--muted,#999)}
+.pr-bar{display:flex;height:10px;border-radius:6px;overflow:hidden;background:#eef0f6}.pr-bar i{display:block;height:100%}
+.vt-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;max-height:330px;overflow:auto}
+.vt-p{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 6px;border-radius:12px;border:1px solid var(--line,#e2e4ef);background:#fff;cursor:pointer;text-align:center;font:inherit}
+.vt-p:hover{border-color:var(--gold)}.vt-p b{font-size:13px;line-height:1.15}.vt-p small{font-size:11px;color:var(--muted,#777)}
+.vt-row{display:grid;grid-template-columns:110px 1fr 44px;gap:8px;align-items:center;font-size:14px}.vt-bar{height:10px;border-radius:6px;background:#eef0f6;overflow:hidden}.vt-bar i{display:block;height:100%;background:var(--gold)}
+.cl-list{display:flex;flex-direction:column;gap:4px}.cl-row{display:grid;grid-template-columns:36px 1fr auto;gap:8px;align-items:center;padding:8px 10px;border-radius:10px;background:#f6f7fb}.cl-row.cl-me{background:#fff4d6;outline:2px solid var(--gold)}.cl-r{font-weight:800;text-align:center}
+.motm{margin:10px 0;padding:10px 12px;border-radius:12px;background:#fff4d6;font-size:14px}
 .cart-bar{position:sticky;bottom:12px;margin-top:16px;background:var(--pri);color:#fff;border-radius:14px;padding:14px 18px;display:flex;justify-content:space-between;gap:10px;cursor:pointer;box-shadow:0 8px 24px rgba(20,20,80,.35);z-index:5}
 .shop-card .bd{gap:6px}
 .lightbox .cap{color:#fff;margin-top:12px;text-align:center;max-width:700px}
@@ -628,7 +645,7 @@ const I = {
 /* ================= État & stockage (API du serveur) ================= */
 const LIB_COLS = ["histoire", "trophees", "membres", "galerie"];
 const COLS = ["players", "matches", "trainings", "finances", "annonces", "decisions", "boutique", ...LIB_COLS];
-const S = { maCarte: null, cartes: [], adhesionInfos: {}, boutique: [], commandes: [], boutiqueInfos: {}, evaluations: [], videosDisponible: false, players: [], matches: [], trainings: [], finances: [], annonces: [], decisions: [], histoire: [], trophees: [], membres: [], galerie: [], comptes: [], users: [], fansCount: 0, fils: [], suggestions: [], iaDisponible: false,
+const S = { jeu: { pronos: {}, votes: {}, top: [], moi: null, motm: {} }, maCarte: null, cartes: [], adhesionInfos: {}, boutique: [], commandes: [], boutiqueInfos: {}, evaluations: [], videosDisponible: false, players: [], matches: [], trainings: [], finances: [], annonces: [], decisions: [], histoire: [], trophees: [], membres: [], galerie: [], comptes: [], users: [], fansCount: 0, fils: [], suggestions: [], iaDisponible: false,
   settings: { nom: "AFM", saison: "2026-2027", stade: "", devise: "FCFA", cotisation: 0 } };
 let ME = null, MODE = "loading", canWrite = true, LOADED = false;
 let IS_ADMIN = false, IS_STAFF = false, MY_ID = null, PREVIEW = null, PREVIEW_COMPTE = { id: "apercu", playerId: "", demandes: [] };
@@ -679,7 +696,7 @@ function applyState(d) {
   if (!IS_STAFF) PREVIEW = null;
   COLS.forEach(c => S[c] = d[c] || []);
   S.comptes = d.comptes || []; S.users = d.users || []; S.fansCount = d.fansCount || 0; S.presentation = d.presentation || {}; S.fils = d.fils || []; S.suggestions = d.suggestions || []; S.iaDisponible = !!d.iaDisponible; S.stockage = d.stockage || ""; S.evaluations = d.evaluations || []; S.videosDisponible = !!d.videosDisponible;
-  S.commandes = d.commandes || []; S.boutiqueInfos = d.boutiqueInfos || {}; S.maCarte = d.maCarte || null; S.cartes = d.cartes || []; S.adhesionInfos = d.adhesionInfos || {};
+  S.commandes = d.commandes || []; S.boutiqueInfos = d.boutiqueInfos || {}; S.maCarte = d.maCarte || null; S.jeu = d.jeu || { pronos: {}, votes: {}, top: [], moi: null, motm: {} }; S.cartes = d.cartes || []; S.adhesionInfos = d.adhesionInfos || {};
   if (d.settings) S.settings = { ...S.settings, ...d.settings };
   LOADED = true;
 }
@@ -2074,6 +2091,72 @@ async function compoDownload(mid, depart) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500); toast("Image de la composition téléchargée");
 }
 
+/* ================= Jeu des supporters : pronostics, homme du match, classement ================= */
+const PR = {}; // pronostic en cours de saisie, par match
+function prVal(mid) { const j = (S.jeu.pronos || {})[mid], mine = j && j.mine; if (!PR[mid]) PR[mid] = { a: mine ? +mine.pour : 1, b: mine ? +mine.contre : 0 }; return PR[mid]; }
+function prStep(mid, k, d) { const v = prVal(mid); v[k] = Math.max(0, Math.min(20, v[k] + d)); render(); }
+async function prSend(mid) {
+  if (PREVIEW) { toast("Aperçu : action désactivée"); return; }
+  const v = prVal(mid);
+  try { await api("POST", "pronos/" + mid, { pour: v.a, contre: v.b }); toast("Pronostic enregistré ✅ Rendez-vous après le match !"); await refresh(); } catch (e) { apiErr(e); }
+}
+async function voteFor(mid, pid) {
+  if (PREVIEW) { toast("Aperçu : action désactivée"); return; }
+  try { await api("POST", "votes/" + mid, { playerId: pid }); toast("Merci pour votre vote ⭐ (+1 point)"); await refresh(); } catch (e) { apiErr(e); }
+}
+const pct = (n, t) => t ? Math.round(n * 100 / t) : 0;
+function pronoCard(m) {
+  const j = (S.jeu.pronos || {})[m.id]; if (!j || j.ferme) return "";
+  const v = prVal(m.id), nom = esc(S.settings.nom || "AFM"), dom = m.lieu !== "Extérieur";
+  const A = dom ? nom : esc(m.adversaire), B = dom ? esc(m.adversaire) : nom, a = dom ? "a" : "b", b = dom ? "b" : "a";
+  const step = (k, val) => `<div class="pr-step"><button class="pr-b" aria-label="moins" onclick="prStep('${m.id}','${k}',-1)">−</button><b class="pr-n">${val}</b><button class="pr-b" aria-label="plus" onclick="prStep('${m.id}','${k}',1)">+</button></div>`;
+  const t = j.n;
+  return `<div class="card jeu-card"><div class="jeu-h"><span class="jeu-ic">🔮</span><div><b>Votre pronostic</b><br><small>${fmtDay(m.date)}${m.heure ? " · " + esc(m.heure) : ""} · ${esc(m.competition || "Match")}</small></div></div>
+    <div class="pr-row"><div class="pr-team">${A}</div>${step(a, v[a])}<span class="pr-sep">-</span>${step(b, v[b])}<div class="pr-team">${B}</div></div>
+    <button class="btn gold" style="width:100%;justify-content:center" onclick="prSend('${m.id}')">${j.mine ? "Modifier mon pronostic" : "Valider mon pronostic"}</button>
+    ${j.mine ? `<p class="jeu-note">✅ Votre pronostic : <b>${dom ? j.mine.pour : j.mine.contre} - ${dom ? j.mine.contre : j.mine.pour}</b>. Vous pouvez le changer jusqu'au coup d'envoi.</p>` : `<p class="jeu-note">Score exact : <b>3 points</b> · Bon résultat : <b>1 point</b></p>`}
+    ${t && j.mine ? `<div class="pr-bar"><i style="width:${pct(j.V, t)}%;background:#16a34a"></i><i style="width:${pct(j.N, t)}%;background:#9ca3af"></i><i style="width:${pct(j.D, t)}%;background:#dc2626"></i></div><small class="muted">${t} supporter(s) : ${pct(j.V, t)} % victoire ${nom} · ${pct(j.N, t)} % nul · ${pct(j.D, t)} % défaite</small>` : t ? `<small class="muted">${t} supporter(s) ont déjà pronostiqué.</small>` : ""}
+  </div>`;
+}
+function voteCard(m) {
+  const v = (S.jeu.votes || {})[m.id]; if (!v || !v.ouvert) return "";
+  const nom = esc(S.settings.nom || "AFM");
+  let ids = (v.eligibles || []).filter(pById); if (!ids.length) ids = S.players.filter(p => p.statut !== "Inactif").map(p => p.id);
+  const head = `<div class="jeu-h"><span class="jeu-ic">⭐</span><div><b>Homme du match</b><br><small>${nom} ${+m.butsPour || 0} - ${+m.butsContre || 0} ${esc(m.adversaire)} · ${v.total} vote(s)</small></div></div>`;
+  if (v.mine) {
+    const top = v.res.slice(0, 5);
+    return `<div class="card jeu-card">${head}<p class="jeu-note">Votre vote : <b>${esc(pName(v.mine))}</b> (+1 point). Résultat final à la clôture du vote.</p>
+      ${top.map(([pid, n]) => `<div class="vt-row"><span>${esc(pName(pid))}</span><div class="vt-bar"><i style="width:${pct(n, v.total)}%"></i></div><b>${pct(n, v.total)} %</b></div>`).join("")}</div>`;
+  }
+  return `<div class="card jeu-card">${head}<p class="jeu-note">Touchez le joueur qui vous a le plus impressionné : <b>+1 point</b> au classement.</p>
+    <div class="vt-grid">${ids.map(pid => { const p = pById(pid); return `<button class="vt-p" onclick="voteFor('${m.id}','${pid}')">${avatar(p, 46)}<b>${esc(p.prenom ? p.prenom[0] + ". " : "")}${esc(p.nom)}</b><small>${p.numero ? "#" + esc(p.numero) + " · " : ""}${esc(p.poste || "")}</small></button>`; }).join("")}</div></div>`;
+}
+function classementCard(full) {
+  const J = S.jeu || {}, top = (J.top || []).slice(0, full ? 20 : 5), me = J.moi || {};
+  const medal = r => r === 1 ? "🥇" : r === 2 ? "🥈" : r === 3 ? "🥉" : r;
+  return `<div class="${full ? "" : "card jeu-card"}">${full ? "" : `<div class="jeu-h"><span class="jeu-ic">🏆</span><div><b>Classement des supporters</b><br><small>Pronostics et votes de la saison</small></div></div>`}
+    ${top.length ? `<div class="cl-list">${top.map(x => `<div class="cl-row${x.me ? " cl-me" : ""}"><span class="cl-r">${medal(x.rank)}</span><span class="cl-n">${esc(x.nom)}${x.me ? " (vous)" : ""}</span><b>${x.pts} pt${x.pts > 1 ? "s" : ""}</b></div>`).join("")}</div>` : `<p class="jeu-note">Personne n'a encore de points : faites votre premier pronostic pour prendre la tête !</p>`}
+    ${ME && ME.role === "fan" ? `<p class="jeu-note">${me.rank ? `Vous êtes <b>${me.rank}${me.rank === 1 ? "er" : "e"}</b> sur ${me.total} avec <b>${me.pts} point(s)</b>.` : "Vous n'avez pas encore de points."}</p>` : ""}
+    ${!full ? `<button class="btn ghost sm" onclick="openClassement()">Voir le classement complet et les règles</button>` : `<div class="card" style="margin-top:12px;padding:12px"><b>Comment gagner des points</b><p style="margin:6px 0 0;font-size:14px">🔮 Score exact du match : <b>3 points</b><br>🔮 Bon résultat (victoire, nul ou défaite) : <b>1 point</b><br>⭐ Vote pour l'homme du match : <b>1 point</b><br><small class="muted">Les pronostics ferment au coup d'envoi. Le vote reste ouvert 3 jours après le match.</small></p></div>`}</div>`;
+}
+function openClassement() {
+  $("#modal").innerHTML = `<header><h2>🏆 Classement des supporters</h2><button class="icon-btn" onclick="closeModal()">${I.x}</button></header><div class="body" style="display:block">${classementCard(true)}</div>`;
+  $("#ov").classList.add("open");
+}
+function jeuCards() {
+  if (!S.jeu) return "";
+  const nx = upcomingMatches()[0];
+  const votes = sortedMatches().filter(m => (S.jeu.votes || {})[m.id] && S.jeu.votes[m.id].ouvert).reverse().slice(0, 2);
+  const parts = [...votes.map(voteCard), nx ? pronoCard(nx) : "", classementCard(false)].filter(Boolean);
+  return parts.length ? `<div class="jeu-grid">${parts.join("")}</div>` : "";
+}
+function motmLine(m) {
+  const r = (S.jeu && S.jeu.motm || {})[m.id], v = (S.jeu && S.jeu.votes || {})[m.id];
+  if (r && pById(r.playerId)) return `<div class="motm">⭐ Homme du match (vote des supporters) : <b>${esc(pName(r.playerId))}</b> · ${pct(r.n, r.total)} % des ${r.total} votes</div>`;
+  if (v && v.ouvert) return `<div class="motm">⭐ Vote des supporters pour l'homme du match en cours : ${v.total} vote(s)${isAdminView() && v.res.length && pById(v.res[0][0]) ? ` · en tête : <b>${esc(pName(v.res[0][0]))}</b>` : ""}${ME && ME.role === "fan" && !v.mine ? ` · <a href="#accueil" onclick="closeModal()">voter</a>` : ""}</div>`;
+  return "";
+}
+
 /* ================= Matchs ================= */
 function vMatches() {
   let list = sortedMatches();
@@ -2153,6 +2236,7 @@ function openMatch(id) {
   $("#modal").classList.add("wide");
   $("#modal").innerHTML = `<header><h2>Fiche du match</h2><button class="icon-btn" onclick="closeModal()">${I.x}</button></header><div class="body" style="display:block">
   <div class="match-head"><div class="tm">${L}</div><div><div class="sc">${p || isLive(m) ? `${+sl || 0} - ${+sr || 0}` : "VS"}</div>${p ? `<span class="res ${result(m)}" style="margin-top:6px">${result(m)}</span>` : `<div style="margin-top:6px">${statusTag(m)}</div>`}</div><div class="tm">${R}</div></div>
+  ${motmLine(m)}
   ${streamOn(m) || streamReplay(m) ? `<div style="margin:12px 0;display:flex;gap:8px;flex-wrap:wrap;justify-content:center"><button class="btn gold" onclick="watchOpen('${m.id}')">${streamOn(m) ? "🎥 Regarder le match en direct" : "▶ Revoir le match en vidéo"}</button>${isAdminView() && streamReplay(m) ? `<button class="btn ghost sm" onclick="streamDelete('${m.id}')">Supprimer la vidéo</button>` : ""}</div>` : ""}
   ${m.direct ? `<div style="margin:12px 0">${isLive(m) ? `<span class="tag live" style="margin-bottom:6px">● EN DIRECT</span>` : `<b>📹 Vidéo du match</b>`}${liveEmbed(m.direct)}</div>` : ""}
   <p class="muted" style="text-align:center;margin:8px 0 14px">${esc(m.competition || "Match")} · ${fmtDay(m.date)}${m.heure ? " · " + esc(m.heure) : ""}${m.stade ? " · " + esc(m.stade) : ""}</p>
@@ -3526,7 +3610,7 @@ function vFHome() {
   const ann = sortedAnn().slice(0, 3); const b = bilan();
   const gal = [...S.galerie].sort((a, c) => (c.date || "").localeCompare(a.date || "")).slice(0, 6); window._galHome = gal;
   const tro = S.trophees.filter(x => x.rang === "Vainqueur").length;
-  return liveCards() + (S.maCarte ? `<div class="card" style="display:flex;align-items:center;gap:12px;margin-bottom:16px;cursor:pointer;border-left:4px solid var(--gold)" onclick="location.hash='#carte'"><span style="font-size:30px">🎫</span><div style="flex:1"><b>Ma carte de supporter</b><br><small class="muted">${esc(S.maCarte.no)} · ${nivOf(S.maCarte) ? "⭐ Carte VIP" : "Carte SUPPORTER gratuite · ajoutez votre photo d'identité"}</small></div><b style="color:var(--pri)">›</b></div>` : "") + `<div class="hero"><img src="logo.png" alt=""><div><h1>${PREVIEW ? "Bienvenue, supporter !" : "Bienvenue " + esc((ME.nom || "").split(" ")[0]) + " !"}</h1><p>Espace fans · ${nom} · Saison ${esc(S.settings.saison || "")}</p></div></div>
+  return liveCards() + (S.maCarte ? `<div class="card" style="display:flex;align-items:center;gap:12px;margin-bottom:16px;cursor:pointer;border-left:4px solid var(--gold)" onclick="location.hash='#carte'"><span style="font-size:30px">🎫</span><div style="flex:1"><b>Ma carte de supporter</b><br><small class="muted">${esc(S.maCarte.no)} · ${nivOf(S.maCarte) ? "⭐ Carte VIP" : "Carte SUPPORTER gratuite · ajoutez votre photo d'identité"}</small></div><b style="color:var(--pri)">›</b></div>` : "") + jeuCards() + `<div class="hero"><img src="logo.png" alt=""><div><h1>${PREVIEW ? "Bienvenue, supporter !" : "Bienvenue " + esc((ME.nom || "").split(" ")[0]) + " !"}</h1><p>Espace fans · ${nom} · Saison ${esc(S.settings.saison || "")}</p></div></div>
   <div class="grid kpis" style="margin-bottom:16px">
     <div class="card kpi accent"><div class="lab">Bilan de la saison</div><div class="val">${b.V}<span style="font-size:20px;opacity:.7"> V </span>${b.N}<span style="font-size:20px;opacity:.7"> N </span>${b.D}<span style="font-size:20px;opacity:.7"> D</span></div><div class="sub">${b.J} match(s) joué(s)</div></div>
     <div class="card kpi"><div class="lab">Buts marqués</div><div class="val">${b.BP}</div><div class="sub">${b.BC} encaissé(s)</div></div>
