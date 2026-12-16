@@ -17,6 +17,7 @@ const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const zlib = require("node:zlib");
 
 const PORT = Number(process.env.PORT) || 3000;
 const SECRET = process.env.SESSION_SECRET || "";
@@ -61,6 +62,8 @@ function makeStore() {
           id TEXT PRIMARY KEY, mime TEXT NOT NULL, data BYTEA NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
       },
       async all(col) { const r = await pool.query("SELECT id, data FROM docs WHERE col = $1", [col]); return r.rows.map(x => ({ ...x.data, id: x.id })); },
+      // Toutes les données en UNE requête (au lieu d'une vingtaine) pour charger l'application plus vite
+      async snapshot() { const r = await pool.query("SELECT col, id, data FROM docs"); const o = {}; for (const x of r.rows) (o[x.col] = o[x.col] || []).push({ ...x.data, id: x.id }); return o; },
       async get(col, id) { const r = await pool.query("SELECT data FROM docs WHERE col = $1 AND id = $2", [col, id]); return r.rows[0] ? { ...r.rows[0].data, id } : null; },
       async put(col, id, data) {
         await pool.query(`INSERT INTO docs (col, id, data, updated_at) VALUES ($1, $2, $3, now())
@@ -83,6 +86,7 @@ function makeStore() {
     kind: "fichier local",
     async init() { try { db = JSON.parse(await fsp.readFile(file, "utf8")); } catch { db = {}; } await fsp.mkdir(mediaDir, { recursive: true }); },
     async all(col) { return Object.entries(db[col] || {}).map(([id, d]) => ({ ...d, id })); },
+    async snapshot() { const o = {}; for (const col of Object.keys(db)) o[col] = Object.entries(db[col] || {}).map(([id, d]) => ({ ...JSON.parse(JSON.stringify(d)), id })); return o; },
     async get(col, id) { const d = (db[col] || {})[id]; return d ? { ...d, id } : null; },
     async put(col, id, data) { (db[col] = db[col] || {})[id] = data; ver++; await flush(); },
     async del(col, id) { if (db[col]) delete db[col][id]; ver++; await flush(); },
@@ -242,10 +246,18 @@ const clientIp = req => (req.headers["x-forwarded-for"] || "").split(",")[0].tri
 /* ------------------------------------------------------------------ */
 /* Utilitaires HTTP                                                    */
 /* ------------------------------------------------------------------ */
+// Compression gzip : les réponses sont 3 à 4 fois plus légères sur le réseau mobile
+const acceptsGzip = res => /\bgzip\b/.test(String((res.req && res.req.headers["accept-encoding"]) || ""));
 function send(res, status, obj, headers = {}) {
+  const body = Buffer.from(JSON.stringify(obj));
+  if (body.length > 1024 && acceptsGzip(res)) {
+    res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Content-Encoding": "gzip", "Vary": "Accept-Encoding", ...headers });
+    return res.end(zlib.gzipSync(body, { level: 6 }));
+  }
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...headers });
-  res.end(JSON.stringify(obj));
+  res.end(body);
 }
+const GZ_CACHE = new Map(); // fichier -> { mtime, buf }
 const fail = (res, status, message) => send(res, status, { error: message });
 function readBody(req, limit = 1e6) {
   return new Promise((resolve, reject) => {
@@ -271,7 +283,14 @@ async function serveStatic(req, res, pathname) {
     if (!st.isFile()) throw new Error();
     const ext = path.extname(file).toLowerCase();
     const noCache = ext === ".html" || ext === ".webmanifest" || path.basename(file) === "sw.js";
-    res.writeHead(200, { "Content-Type": MIME[ext] || "application/octet-stream", "Cache-Control": noCache ? "no-cache" : "public, max-age=86400", "X-Content-Type-Options": "nosniff" });
+    const head = { "Content-Type": MIME[ext] || "application/octet-stream", "Cache-Control": noCache ? "no-cache" : "public, max-age=86400", "X-Content-Type-Options": "nosniff" };
+    if ([".html", ".js", ".css", ".json", ".svg", ".webmanifest", ".txt"].includes(ext) && acceptsGzip(res)) {
+      let c = GZ_CACHE.get(file);
+      if (!c || c.mtime !== st.mtimeMs) { c = { mtime: st.mtimeMs, buf: zlib.gzipSync(await fsp.readFile(file), { level: 9 }) }; GZ_CACHE.set(file, c); }
+      res.writeHead(200, { ...head, "Content-Encoding": "gzip", "Vary": "Accept-Encoding", "Content-Length": c.buf.length });
+      return res.end(c.buf);
+    }
+    res.writeHead(200, head);
     fs.createReadStream(file).pipe(res);
   } catch {
     if (!path.extname(rel)) return serveStatic(req, res, "/index.html");
@@ -284,71 +303,74 @@ async function serveStatic(req, res, pathname) {
 /* ------------------------------------------------------------------ */
 const stripPrivatePlayer = p => (({ telephone, notes, naissance, cotisation, ...rest }) => rest)(p);
 async function stateFor(user) {
+  const SNAP = await store.snapshot();
+  const A = c => (SNAP[c] || []).map(d => ({ ...d }));
+  const G = (c, id) => { const d = (SNAP[c] || []).find(x => x.id === id); return d ? { ...d } : null; };
   const out = {};
-  const settings = await store.get("settings", "club");
+  const settings = G("settings", "club");
   out.settings = settings ? (({ id, ...s }) => s)(settings) : null;
-  for (const c of LIBRARY_COLS) out[c] = await store.all(c);
+  for (const c of LIBRARY_COLS) out[c] = A(c);
   out.presentation = await getPresentation();
-  out.matches = await store.all("matches");
-  out.players = await store.all("players");
-  const annonces = await store.all("annonces");
-  const articles = await store.all("boutique");
+  out.matches = A("matches");
+  out.players = A("players");
+  const annonces = A("annonces");
+  const articles = A("boutique");
   out.boutique = isStaff(user) ? articles : articles.filter(a => a.actif !== false);
-  out.boutiqueInfos = (await store.get("settings", "boutique")) || {};
+  out.boutiqueInfos = (G("settings", "boutique")) || {};
   delete out.boutiqueInfos.id;
-  const commandes = await store.all("commandes");
+  const commandes = A("commandes");
   out.commandes = isStaff(user) ? commandes : commandes.filter(c => c.userId === user.id);
 
-  out.adhesionInfos = (await store.get("settings", "adhesion")) || {}; delete out.adhesionInfos.id;
+  out.adhesionInfos = (G("settings", "adhesion")) || {}; delete out.adhesionInfos.id;
   if (user.role === "fan") out.maCarte = carteOut(await ensureCarte(user));
-  if (isStaff(user)) { const fans = (await store.all("users")).filter(u => u.role === "fan"); out.cartes = []; for (const u of fans) out.cartes.push(carteOut(u.carteNo ? u : await ensureCarte(u))); }
+  if (isStaff(user)) { const fans = (A("users")).filter(u => u.role === "fan"); out.cartes = []; for (const u of fans) out.cartes.push(carteOut(u.carteNo ? u : await ensureCarte(u))); }
 
   if (user.role === "fan") {
     out.matches = out.matches.map(({ convoques, reponses, ...m }) => (m.compo && m.compo.public === false ? { ...m, compo: null } : m));
-    out.suggestions = (await store.all("suggestions")).filter(s => s.userId === user.id).map(s => ({ id: s.id, categorie: s.categorie, texte: s.texte, date: s.date }));
+    out.suggestions = (A("suggestions")).filter(s => s.userId === user.id).map(s => ({ id: s.id, categorie: s.categorie, texte: s.texte, date: s.date }));
     out.fils = [];
     out.annonces = annonces.filter(a => a.public === true);
     const PROFIL = ["nationalite", "taille", "poids", "piedFort", "postesSec", "bio", "bioEn", "pointsForts", "parcours", "videos", "videosR2"];
     out.players = out.players.filter(p => p.statut !== "Inactif").map(p => { const r = (({ telephone, notes, naissance, cotisation, statut, blessure, retourPrevu, ...rest }) => rest)(p); if (p.profilPublic) r.age = ageOf(p.naissance); else PROFIL.forEach(k => delete r[k]); return r; });
     const pubEval = new Set(out.players.filter(p => p.profilPublic && p.evalPublique).map(p => p.id)), lastEv = {};
-    (await store.all("evaluations")).filter(e => pubEval.has(e.playerId)).forEach(e => { if (!lastEv[e.playerId] || String(e.date) > String(lastEv[e.playerId].date)) lastEv[e.playerId] = { id: e.id, playerId: e.playerId, date: e.date, notes: e.notes }; });
+    (A("evaluations")).filter(e => pubEval.has(e.playerId)).forEach(e => { if (!lastEv[e.playerId] || String(e.date) > String(lastEv[e.playerId].date)) lastEv[e.playerId] = { id: e.id, playerId: e.playerId, date: e.date, notes: e.notes }; });
     out.trainings = []; out.decisions = []; out.comptes = []; out.evaluations = Object.values(lastEv);
     return out;
   }
   out.annonces = annonces;
-  out.trainings = await store.all("trainings");
-  out.decisions = await store.all("decisions");
-  const users = await store.all("users");
+  out.trainings = A("trainings");
+  out.decisions = A("decisions");
+  const users = A("users");
 
   if (isStaff(user)) {
-    const comptes = await store.all("comptes");
+    const comptes = A("comptes");
     out.comptes = users.filter(u => u.role === "joueur").map(u => ({ id: u.id, playerId: u.playerId || "", demandes: (comptes.find(c => c.id === u.id) || {}).demandes || [] }));
     comptes.filter(c => !users.some(u => u.id === c.id)).forEach(c => out.comptes.push({ id: c.id, playerId: c.playerId || "", demandes: c.demandes || [] }));
     if (user.role === "admin") {
-      out.finances = await store.all("finances");
+      out.finances = A("finances");
       out.users = users.map(publicUser);
     } else {
       // Les dirigeants voient qui a un accès joueur, sans gérer les comptes
       out.users = users.filter(u => u.role === "joueur").map(u => ({ id: u.id, username: u.username, role: u.role, playerId: u.playerId || "" }));
     }
     out.fansCount = users.filter(u => u.role === "fan").length;
-    out.fils = await store.all("fils");
-    out.suggestions = (await store.all("suggestions")).map(s => user.role === "admin" ? s : (({ telephone, ...rest }) => rest)(s));
+    out.fils = A("fils");
+    out.suggestions = (A("suggestions")).map(s => user.role === "admin" ? s : (({ telephone, ...rest }) => rest)(s));
     out.iaDisponible = !!AI_KEY;
     out.videosDisponible = R2.ok;
-    out.evaluations = await store.all("evaluations");
+    out.evaluations = A("evaluations");
     out.stockage = store.kind;
     return out;
   }
   // joueur
   out.suggestions = [];
-  out.evaluations = (await store.all("evaluations")).filter(e => e.playerId === user.playerId);
+  out.evaluations = (A("evaluations")).filter(e => e.playerId === user.playerId);
   out.matches = out.matches.map(m => { const r = m.reponses && m.reponses[user.playerId]; const o = { ...m, reponses: r ? { [user.playerId]: r } : {} }; if (m.compo && m.compo.public === false) o.compo = null; return o; });
   out.players = out.players.map(p => p.id === user.playerId ? p : (({ blessure, retourPrevu, notes, ...rest }) => rest)(p));
   out.trainings = out.trainings.map(({ pointage, ...t }) => ({ ...t, pointe: !!((pointage && Object.keys(pointage).length) || (t.presents || []).length), pointage: pointage && pointage[user.playerId] ? { [user.playerId]: pointage[user.playerId] } : {}, presents: (t.presents || []).filter(id => id === user.playerId), seance: t.seance && t.seance.visibleJoueurs !== false ? t.seance : null }));
-  const monFil = await store.get("fils", user.id);
+  const monFil = G("fils", user.id);
   out.fils = monFil ? [monFil] : [];
-  const mine = await store.get("comptes", user.id);
+  const mine = G("comptes", user.id);
   const demandes = (mine && mine.demandes) || [];
   out.comptes = [{ id: user.id, playerId: user.playerId || "", demandes }];
   const ids = new Set(demandes.map(d => d.id));
