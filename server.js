@@ -574,7 +574,29 @@ const VOTE_JOURS = 3; // le vote pour l'homme du match reste ouvert 3 jours apr�
 const pronoFerme = m => !!(m.debut || m.fin || ["Reporté", "Annulé"].includes(m.statut) || (kickoffUtc(m) && Date.now() >= kickoffUtc(m)));
 const scoreOk = m => m.butsPour !== "" && m.butsPour != null && m.butsContre !== "" && m.butsContre != null && !isNaN(+m.butsPour) && !isNaN(+m.butsContre);
 const finTs = m => { const t = Date.parse(m.fin || ""); return isNaN(t) ? (kickoffUtc(m) ? kickoffUtc(m) + 2 * 3600e3 : 0) : t; };
-const voteOuvert = m => !!m.fin && Date.now() - finTs(m) < VOTE_JOURS * 864e5;
+const voteOuvert = m => !!m.fin && !m.voteClos && Date.now() - finTs(m) < VOTE_JOURS * 864e5;
+// Annonce automatique de l'homme du match quand le vote se termine (vérifiée toutes les 10 minutes)
+async function annoncerMotm() {
+  try {
+    const matches = await store.all("matches"); let votes = null;
+    for (const m of matches) {
+      if (!m.fin || voteOuvert(m)) continue;
+      const closAt = (m.voteClos && Date.parse(m.voteClos)) || finTs(m) + VOTE_JOURS * 864e5;
+      if (Date.now() - closAt > 2 * 864e5) continue; // pas d'annonce pour les anciens matchs
+      if (await store.get("motmnotif", m.id)) continue;
+      if (!votes) votes = await store.all("votes");
+      const vo = votes.filter(x => x.matchId === m.id);
+      await store.put("motmnotif", m.id, { date: new Date().toISOString(), total: vo.length });
+      if (!vo.length) continue;
+      const cnt = {}; vo.forEach(x => cnt[x.playerId] = (cnt[x.playerId] || 0) + 1);
+      const [pid, n] = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
+      const p = await store.get("players", pid); if (!p) continue;
+      const club = ((await store.get("settings", "club")) || {}).nom || "AFM";
+      notify(await usersWhere(u => ["fan", "joueur"].includes(u.role) || isStaff(u)), { title: `⭐ Homme du match : ${p.prenom} ${p.nom}`, body: `${club} ${m.butsPour} - ${m.butsContre} ${m.adversaire} · élu par les supporters avec ${Math.round(n * 100 / vo.length)} % des ${vo.length} votes`, url: "/#matchs", tag: "motm-" + m.id });
+    }
+  } catch (e) { console.error("annonce homme du match", e.message); }
+}
+setInterval(annoncerMotm, 10 * 60e3); setTimeout(annoncerMotm, 60e3);
 const issue = (a, b) => (a > b ? "V" : a < b ? "D" : "N");
 function eligibles(m) {
   const c = m.compo || {}; const set = new Set((c.titulaires || []).map(t => t.playerId).filter(Boolean));
