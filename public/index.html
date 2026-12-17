@@ -820,7 +820,12 @@ const statusTag = m => { const s = matchStatus(m);
   if (s === "jour") return `<span class="tag t-blue">Aujourd'hui</span>`; return `<span class="tag t-grey">À jouer</span>`; };
 const played = () => S.matches.filter(isPlayed);
 const result = m => { const a = +m.butsPour, b = +m.butsContre; return a > b ? "V" : a < b ? "D" : "N"; };
-function bilan() { const r = { J: 0, V: 0, N: 0, D: 0, BP: 0, BC: 0 }; played().forEach(m => { r.J++; r[result(m)]++; r.BP += +m.butsPour; r.BC += +m.butsContre; }); r.pts = r.V * 3 + r.N; return r; }
+const isAmical = m => !!m && m.competition === "Amical";
+// Les points (3 par victoire, 1 par nul) ne comptent pas les matchs amicaux
+function bilan() { const r = { J: 0, V: 0, N: 0, D: 0, BP: 0, BC: 0, pts: 0, am: 0 }; played().forEach(m => { const x = result(m); r.J++; r[x]++; r.BP += +m.butsPour; r.BC += +m.butsContre; if (isAmical(m)) r.am++; else r.pts += x === "V" ? 3 : x === "N" ? 1 : 0; }); return r; }
+const motmOf = mid => { const r = (S.jeu && S.jeu.motm || {})[mid]; return r && pById(r.playerId) ? r : null; };
+function motmBy() { const g = {}; Object.values((S.jeu && S.jeu.motm) || {}).forEach(r => { if (r.playerId) g[r.playerId] = (g[r.playerId] || 0) + 1; }); return g; }
+const motmTxt = m => { const r = motmOf(m.id); return r ? `<br><small style="color:#a16207;font-weight:600">⭐ Homme du match : ${esc(pName(r.playerId))}</small>` : ""; };
 /** Liste des buts d'un match : [{playerId, passeurId, minute}] (compatible avec l'ancien format « buteurs ») */
 function matchGoals(m) {
   if (Array.isArray(m.buts)) return m.buts;
@@ -835,8 +840,9 @@ function lineupNow(m) {
   const c = m.compo; if (!c || !(c.titulaires || []).length) return null;
   const tit = c.titulaires.map(t => ({ ...t })); let bench = [...(c.remplacants || [])]; const marks = {}; const sortis = [];
   const mk = id => marks[id] || (marks[id] = { j: 0, r: false, in: false });
+  const am = isAmical(m);
   matchEvents(m).slice().sort(byMin).forEach(e => {
-    if (e.type === "sub") { const t = tit.find(x => x.playerId === e.out); if (t) { t.playerId = e.in; sortis.push({ id: e.out, minute: e.minute, par: e.in }); } bench = bench.filter(x => x !== e.in); Object.assign(mk(e.in), { in: true, inMin: e.minute || "", pour: e.out }); Object.assign(mk(e.out), { out: true, outMin: e.minute || "" }); }
+    if (e.type === "sub") { const t = tit.find(x => x.playerId === e.out); if (t) { t.playerId = e.in; sortis.push({ id: e.out, minute: e.minute, par: e.in }); } bench = bench.filter(x => x !== e.in); if (am && e.out && !bench.includes(e.out)) bench.push(e.out); Object.assign(mk(e.in), { in: true, inMin: e.minute || "", pour: e.out }); Object.assign(mk(e.out), { out: true, outMin: e.minute || "" }); }
     if (e.type === "jaune") mk(e.playerId).j++;
     if (e.type === "rouge") mk(e.playerId).r = true;
   });
@@ -850,7 +856,7 @@ function minutesIn(m) {
   matchEvents(m).filter(e => e.type === "sub" || e.type === "rouge").slice().sort(byMin).forEach(e => {
     const mn = e.minute === "" || e.minute == null ? D : clamp(e.minute); const out = e.type === "sub" ? e.out : e.playerId;
     if (out in on) { tot[out] = (tot[out] || 0) + Math.max(0, mn - on[out]); delete on[out]; }
-    if (e.type === "sub" && e.in && !(e.in in on) && !(e.in in tot)) on[e.in] = mn;
+    if (e.type === "sub" && e.in && !(e.in in on) && (isAmical(m) || !(e.in in tot))) on[e.in] = mn;
   });
   Object.entries(on).forEach(([id, st]) => tot[id] = (tot[id] || 0) + Math.max(0, D - st));
   return tot;
@@ -1114,7 +1120,7 @@ function vPCalendar() {
   return `<div class="top"><div><h1>Calendrier</h1><p>Matchs, résultats et entraînements</p></div></div>
   <div class="grid two">
     <div class="card"><h3>Matchs à venir</h3>${up.length ? `<div class="list">${up.map(m => `<div class="li" style="cursor:pointer" onclick="openMatch('${m.id}')"><div><b>${esc(m.adversaire)}</b> <span class="tag ${m.lieu === "Domicile" ? "t-pri" : "t-blue"}">${esc(m.lieu || "")}</span><br><small class="muted">${fmtDay(m.date)}${m.heure ? " · " + esc(m.heure) : ""} · ${esc(m.competition || "")}</small></div></div>`).join("")}</div>` : empty("Aucun match programmé")}</div>
-    ${VIEW() === "fan" ? `<div class="card"><h3>Derniers résultats</h3>${res.slice(0, 5).length ? `<div class="list">${res.slice(0, 5).map(m => `<div class="li" style="cursor:pointer" onclick="openMatch('${m.id}')"><div><b>${esc(m.adversaire)}</b><br><small class="muted">${fmtDate(m.date)}</small></div><span class="score">${m.butsPour} – ${m.butsContre}</span></div>`).join("")}</div>` : empty("Aucun résultat")}</div>` : `<div class="card"><h3>Activités à venir</h3>${tr.length ? `<div class="list">${tr.map(t => `<div class="li"><div>${actTag(t)} <b>${fmtDay(t.date)}</b><br><small class="muted">${[t.heure, t.lieu, t.theme].filter(Boolean).map(esc).join(" · ")}</small>${t.seance && (t.seance.exercices || []).length ? `<br><a href="#" onclick="event.preventDefault();openSeanceView('${t.id}')" style="color:var(--pri);font-weight:600;font-size:13px">📋 Voir la fiche de séance</a>` : ""}</div></div>`).join("")}</div>` : empty("Aucune activité programmée", "cone")}</div>`}
+    ${VIEW() === "fan" ? `<div class="card"><h3>Derniers résultats</h3>${res.slice(0, 5).length ? `<div class="list">${res.slice(0, 5).map(m => `<div class="li" style="cursor:pointer" onclick="openMatch('${m.id}')"><div><b>${esc(m.adversaire)}</b><br><small class="muted">${fmtDate(m.date)}</small>${motmTxt(m)}</div><span class="score">${m.butsPour} – ${m.butsContre}</span></div>`).join("")}</div>` : empty("Aucun résultat")}</div>` : `<div class="card"><h3>Activités à venir</h3>${tr.length ? `<div class="list">${tr.map(t => `<div class="li"><div>${actTag(t)} <b>${fmtDay(t.date)}</b><br><small class="muted">${[t.heure, t.lieu, t.theme].filter(Boolean).map(esc).join(" · ")}</small>${t.seance && (t.seance.exercices || []).length ? `<br><a href="#" onclick="event.preventDefault();openSeanceView('${t.id}')" style="color:var(--pri);font-weight:600;font-size:13px">📋 Voir la fiche de séance</a>` : ""}</div></div>`).join("")}</div>` : empty("Aucune activité programmée", "cone")}</div>`}
   </div>
   <div class="card" style="margin-top:16px"><h3>Résultats</h3>${res.length ? `<div class="list">${res.map(m => `<div class="li" style="cursor:pointer" onclick="openMatch('${m.id}')"><div><b>${esc(m.adversaire)}</b><br><small class="muted">${fmtDate(m.date)} · ${esc(m.competition || "")}${scorersText(m) ? " · ⚽ " + scorersText(m) : ""}</small></div><span><span class="score">${m.butsPour} – ${m.butsContre}</span> <span class="res ${result(m)}">${result(m)}</span></span></div>`).join("")}</div>` : empty("Aucun résultat")}</div>`;
 }
@@ -1164,7 +1170,7 @@ function vDash() {
   S.matches.filter(m => matchStatus(m) === "termine" && !hasScore(m)).map(m => `<div class="banner"><span>Le match contre <b>${esc(m.adversaire)}</b> (${fmtDate(m.date)}) est terminé : saisissez le score final.</span><button class="btn sm" onclick="openForm('matches','${m.id}')">Saisir le score</button></div>`).join("") + `
   <div class="grid kpis">
     <div class="card kpi accent"><div class="lab">Effectif</div><div class="val">${S.players.length}</div><div class="sub">${act} actifs · ${inj.length} indisponible(s)</div></div>
-    <div class="card kpi"><div class="lab">Bilan</div><div class="val">${b.V}<span class="muted" style="font-size:22px"> V </span>${b.N}<span class="muted" style="font-size:22px"> N </span>${b.D}<span class="muted" style="font-size:22px"> D</span></div><div class="sub">${b.J} match(s) joué(s) · ${b.pts} pts</div></div>
+    <div class="card kpi"><div class="lab">Bilan</div><div class="val">${b.V}<span class="muted" style="font-size:22px"> V </span>${b.N}<span class="muted" style="font-size:22px"> N </span>${b.D}<span class="muted" style="font-size:22px"> D</span></div><div class="sub">${b.J} match(s) joué(s) · ${b.pts} pts${b.am ? " (hors amicaux)" : ""}</div></div>
     <div class="card kpi"><div class="lab">Buts</div><div class="val">${b.BP} <span class="muted" style="font-size:22px">/ ${b.BC}</span></div><div class="sub">marqués / encaissés · diff. ${b.BP - b.BC >= 0 ? "+" : ""}${b.BP - b.BC}</div></div>
     ${IS_ADMIN ? `<div class="card kpi"><div class="lab" style="display:flex;justify-content:space-between;align-items:center">Caisse ${eyeBtn()}</div><div class="val" style="font-size:30px;color:${c.solde < 0 && !moneyHidden() ? "var(--red)" : "inherit"}">${mmask(c.solde)}</div><div class="sub">${mmask(c.rec)} entrées · ${mmask(c.dep)} sorties</div></div>` : `<div class="card kpi"><div class="lab">Supporters</div><div class="val">${S.fansCount}</div><div class="sub">fans inscrits dans l'espace fans</div></div>`}
   </div>
@@ -1177,12 +1183,13 @@ function vDash() {
       : `<div class="meta" style="padding:26px 0">Aucun match programmé. <a href="#matchs" style="color:var(--gold)">Programmer un match</a></div>`}
     </div>
     <div class="card"><h3>Derniers résultats <span class="form-strip">${last.slice().reverse().map(m => `<span class="res ${result(m)}">${result(m)}</span>`).join("")}</span></h3>
-      ${last.length ? `<div class="list">${last.map(m => `<div class="li" style="cursor:pointer" onclick="openMatch('${m.id}')"><div><b>${esc(m.adversaire)}</b><br><small class="muted">${fmtDate(m.date)} · ${esc(m.lieu || "")}</small></div><span class="score">${m.butsPour} – ${m.butsContre}</span></div>`).join("")}</div>` : empty("Aucun résultat enregistré")}
+      ${last.length ? `<div class="list">${last.map(m => `<div class="li" style="cursor:pointer" onclick="openMatch('${m.id}')"><div><b>${esc(m.adversaire)}</b><br><small class="muted">${fmtDate(m.date)} · ${esc(m.lieu || "")}</small>${motmTxt(m)}</div><span class="score">${m.butsPour} – ${m.butsContre}</span></div>`).join("")}</div>` : empty("Aucun résultat enregistré")}
     </div>
   </div>
   <div class="grid three" style="margin-top:16px">
     <div class="card"><h3>Meilleurs buteurs</h3>${leaderList(topOf(goalsBy(), 4), "but(s)")}
       <h3 style="margin-top:16px">Meilleurs passeurs</h3>${leaderList(topOf(assistsBy(), 3), "passe(s)")}
+      ${Object.keys(motmBy()).length ? `<h3 style="margin-top:16px">⭐ Hommes du match <small class="muted" style="font-weight:500">(vote des fans)</small></h3>${leaderList(topOf(motmBy(), 3), "fois")}` : ""}
     </div>
     <div class="card"><h3>Assiduité aux activités</h3>
       <div class="pill-stats" style="margin-bottom:14px"><div><b>${pr.total}</b><span>activités pointées</span></div><div><b>${avgPres}%</b><span>présence moyenne</span></div></div>
@@ -1247,7 +1254,7 @@ function pfRender() {
   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" onclick="closeModal();openForm('players','${p.id}')">✏ Modifier</button>${p.profilPublic ? `<button class="btn ghost sm" onclick="window.open('${pub}','_blank')">🌍 Fiche publique</button><button class="btn gold sm" onclick="pfShare('${pub}')">🔗 Copier le lien</button>` : ""}</div></div>
   ${(() => { const sc = ficheScore(p); return `<div class="card" style="margin-top:12px;padding:12px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b>Fiche complète à ${sc.pct} %</b><div class="bar" style="flex:1;min-width:120px"><i style="width:${sc.pct}%"></i></div>${S.iaDisponible ? `<button class="btn gold sm" id="pfIaBtn" onclick="this.disabled=true;this.textContent='✨ Rédaction…';iaFicheSave('${p.id}').then(()=>setTimeout(pfRender,80))">✨ ${p.bio ? "Réécrire" : "Rédiger"} la présentation avec l'IA</button>` : ""}</div>${sc.missing.length ? `<small class="muted">À compléter : ${sc.missing.join(" · ")}</small>` : `<small class="muted">Parfait : fiche prête pour les recruteurs.</small>`}${p.bio ? `<p style="margin:8px 0 0;white-space:pre-line;font-size:14px">${esc(p.bio)}</p>` : ""}</div>`; })()}
   ${p.profilPublic ? "" : `<p class="banner" style="margin-top:12px">La fiche publique « recruteurs » de ce joueur est désactivée. Activez-la avec ✏ Modifier → « Publier la fiche de ce joueur ».</p>`}
-  <div class="kpis" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px;margin-top:14px">${[["Matchs", mp], ["Minutes", mi ? mi + "'" : "—"], ["Buts", g], ["Passes", a], ["🟨 / 🟥", cd.j + " / " + cd.r]].map(([l, v]) => `<div class="card" style="padding:10px;text-align:center"><b style="font-size:22px">${v}</b><br><small class="muted">${l}</small></div>`).join("")}</div>
+  <div class="kpis" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px;margin-top:14px">${[["Matchs", mp], ["Minutes", mi ? mi + "'" : "—"], ["Buts", g], ["Passes", a], ["⭐ Homme du match", motmBy()[p.id] || 0], ["🟨 / 🟥", cd.j + " / " + cd.r]].map(([l, v]) => `<div class="card" style="padding:10px;text-align:center"><b style="font-size:22px">${v}</b><br><small class="muted">${l}</small></div>`).join("")}</div>
 
   <h3 style="font-size:20px;margin:20px 0 8px">🎬 Vidéos</h3>
   ${vids.length || links.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px">${vids.map(v => `<div class="card" style="padding:8px"><video src="${esc(v.url)}" controls preload="metadata" playsinline style="width:100%;border-radius:8px;background:#000;aspect-ratio:16/9"></video><div style="display:flex;align-items:center;gap:6px;margin-top:6px"><small style="flex:1">${esc(v.titre || "Vidéo")}<br><span class="muted">${esc(fmtDate(v.date))} · ${(v.size / 1048576).toFixed(0)} Mo</span></small><button class="icon-btn" title="Supprimer" onclick="pfDelVideo('${esc(v.key)}')">${I.trash}</button></div></div>`).join("")}
@@ -1346,7 +1353,7 @@ function openFanPlayer(id) {
   <div style="display:flex;gap:14px;align-items:center">${avatar(p, 72)}<div><b style="font-size:18px">${p.numero ? "#" + esc(p.numero) + " · " : ""}${esc(p.poste || "")}</b><br><small class="muted">${esc(S.settings.nom || "AFM")} · saison ${esc(S.settings.saison || "")}</small></div></div>
   ${info.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin-top:12px">${info.map(([k, v]) => `<div class="card" style="padding:8px 10px"><small class="muted">${k}</small><br><b>${esc(v)}</b></div>`).join("")}</div>` : ""}
   <h3 style="font-size:18px;margin:16px 0 8px">Statistiques</h3>
-  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:8px">${[["Matchs", mp], ["Minutes", mi ? mi + "'" : "—"], ["Buts", g], ["Passes déc.", a], ["🟨 / 🟥", cd.j + " / " + cd.r]].map(([l, v]) => `<div class="card" style="padding:10px;text-align:center;background:var(--blue,#1e1882);color:#fff"><b style="font-size:22px">${v}</b><br><small style="color:#d6d6f5">${l}</small></div>`).join("")}</div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:8px">${[["Matchs", mp], ["Minutes", mi ? mi + "'" : "—"], ["Buts", g], ["Passes déc.", a], ["⭐ Homme du match", motmBy()[p.id] || 0], ["🟨 / 🟥", cd.j + " / " + cd.r]].map(([l, v]) => `<div class="card" style="padding:10px;text-align:center;background:var(--blue,#1e1882);color:#fff"><b style="font-size:22px">${v}</b><br><small style="color:#d6d6f5">${l}</small></div>`).join("")}</div>
   ${p.bio ? `<h3 style="font-size:18px;margin:16px 0 6px">Présentation</h3><p style="white-space:pre-line;margin:0">${esc(p.bio)}</p>` : ""}
   ${p.pointsForts ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${String(p.pointsForts).split(",").map(x => x.trim()).filter(Boolean).map(x => `<span class="tag t-pri">✓ ${esc(x)}</span>`).join("")}</div>` : ""}
   ${ev ? `<h3 style="font-size:18px;margin:16px 0 6px">Évaluation du staff <small class="muted" style="font-size:12px">(${esc(fmtDate(ev.date))})</small></h3>${evalChart([ev])}` : ""}
@@ -2170,16 +2177,24 @@ function openClassement() {
 }
 function jeuCards() {
   if (!S.jeu) return "";
+  const elu = sortedMatches().filter(m => motmOf(m.id) && m.fin && Date.now() - Date.parse(m.fin) < 10 * 864e5).pop();
+  const eluCard = elu ? (() => { const r = motmOf(elu.id), p = pById(r.playerId); return `<div class="card jeu-card"><div class="jeu-h"><span class="jeu-ic">⭐</span><div><b>Homme du match élu par les supporters</b><br><small>${esc(S.settings.nom || "AFM")} ${+elu.butsPour || 0} - ${+elu.butsContre || 0} ${esc(elu.adversaire)}</small></div></div><div style="display:flex;gap:12px;align-items:center">${avatar(p, 56)}<div><b style="font-size:18px">${esc(p.prenom)} ${esc(p.nom)}</b><br><small class="muted">${pct(r.n, r.total)} % des ${r.total} votes${p.poste ? " · " + esc(p.poste) : ""}</small></div></div></div>`; })() : "";
   const nx = upcomingMatches()[0];
   const votes = sortedMatches().filter(m => (S.jeu.votes || {})[m.id] && S.jeu.votes[m.id].ouvert).reverse().slice(0, 2);
-  const parts = [...votes.map(voteCard), nx ? pronoCard(nx) : "", classementCard(false)].filter(Boolean);
+  const parts = [eluCard, ...votes.map(voteCard), nx ? pronoCard(nx) : "", classementCard(false)].filter(Boolean);
   return parts.length ? `<div class="jeu-grid">${parts.join("")}</div>` : "";
 }
 function motmLine(m) {
-  const r = (S.jeu && S.jeu.motm || {})[m.id], v = (S.jeu && S.jeu.votes || {})[m.id];
-  if (r && pById(r.playerId)) return `<div class="motm">⭐ Homme du match (vote des supporters) : <b>${esc(pName(r.playerId))}</b> · ${pct(r.n, r.total)} % des ${r.total} votes</div>`;
-  if (v && v.ouvert) return `<div class="motm">⭐ Vote des supporters pour l'homme du match en cours : ${v.total} vote(s)${isAdminView() && v.res.length && pById(v.res[0][0]) ? ` · en tête : <b>${esc(pName(v.res[0][0]))}</b>` : ""}${ME && ME.role === "fan" && !v.mine ? ` · <a href="#accueil" onclick="closeModal()">voter</a>` : ""}</div>`;
+  const r = motmOf(m.id), v = (S.jeu && S.jeu.votes || {})[m.id], staff = isAdminView() && !PREVIEW;
+  const rank = staff && v && v.res.length ? `<div style="margin-top:6px;font-size:13px">${v.res.filter(([pid]) => pById(pid)).slice(0, 5).map(([pid, n], i) => `${i + 1}. ${esc(pName(pid))} : <b>${n}</b> vote(s) (${pct(n, v.total)} %)`).join("<br>")}</div>` : "";
+  if (r) return `<div class="motm">⭐ <b>Homme du match élu par les supporters : ${esc(pName(r.playerId))}</b> · ${pct(r.n, r.total)} % des ${r.total} votes${rank}</div>`;
+  if (v && v.ouvert) return `<div class="motm">⭐ Vote des supporters pour l'homme du match en cours : ${v.total} vote(s)${staff && v.res.length && pById(v.res[0][0]) ? ` · en tête : <b>${esc(pName(v.res[0][0]))}</b>` : ""}${ME && ME.role === "fan" && !v.mine ? ` · <a href="#accueil" onclick="closeModal()">voter</a>` : ""}${rank}${staff && canWrite ? `<div style="margin-top:8px"><button class="btn gold sm" onclick="clotureVote('${m.id}')">Clôturer le vote et annoncer le résultat</button> <small class="muted">sinon il se ferme seul 3 jours après le match</small></div>` : ""}</div>`;
   return "";
+}
+async function clotureVote(mid) {
+  const m = S.matches.find(x => x.id === mid); if (!m) return;
+  const v = (S.jeu.votes || {})[mid]; if (!v || !v.total) { if (!confirm("Aucun supporter n'a encore voté. Clôturer quand même ?")) return; } else if (!confirm(`Clôturer le vote (${v.total} vote(s)) ? Le résultat sera annoncé à tous dans les 10 minutes.`)) return;
+  await saveItem("matches", { ...m, voteClos: nowIso() }); await refresh(); toast("Vote clôturé ⭐"); if (typeof openMatch === "function") openMatch(mid);
 }
 
 /* ================= QCM des joueurs ================= */
@@ -2445,7 +2460,7 @@ function vMatches() {
   return head("Matchs", `${b.J} joué(s) · ${S.matches.length - b.J} à venir`, `<button class="btn" onclick="openForm('matches')">${I.plus} Programmer un match</button>`) + `
   <div class="toolbar"><div class="seg">${[["tous", "Tous"], ["avenir", "À venir"], ["joues", "Résultats"]].map(([k, l]) => `<button class="${UI.mFilter === k ? "on" : ""}" onclick="UI.mFilter='${k}';render()">${l}</button>`).join("")}</div></div>
   <div class="card wrap">${list.length ? `<table class="tbl"><thead><tr><th>Date</th><th>Adversaire</th><th class="hide-m">Compétition</th><th>Lieu</th><th class="num">Score</th><th class="hide-m">Buteurs</th><th class="hide-m">Compo</th><th></th></tr></thead><tbody>
-  ${list.map(m => { const p = isPlayed(m); return `<tr><td><b>${fmtDate(m.date)}</b><br><small class="muted">${esc(m.heure || "")}</small></td><td><a href="#" onclick="event.preventDefault();openMatch('${m.id}')" style="color:inherit;font-weight:700">${esc(m.adversaire)}</a><br><small class="muted">Voir la fiche du match</small></td><td class="hide-m">${esc(m.competition || "—")}</td>
+  ${list.map(m => { const p = isPlayed(m); return `<tr><td><b>${fmtDate(m.date)}</b><br><small class="muted">${esc(m.heure || "")}</small></td><td><a href="#" onclick="event.preventDefault();openMatch('${m.id}')" style="color:inherit;font-weight:700">${esc(m.adversaire)}</a><br><small class="muted">Voir la fiche du match</small>${motmTxt(m)}</td><td class="hide-m">${esc(m.competition || "—")}</td>
   <td><span class="tag ${m.lieu === "Domicile" ? "t-pri" : "t-blue"}">${esc(m.lieu || "—")}</span></td>
   <td class="num">${p ? `<span class="score">${m.butsPour} – ${m.butsContre}</span> <span class="res ${result(m)}">${result(m)}</span>` : isLive(m) ? `<span class="score">${+m.butsPour || 0} – ${+m.butsContre || 0}</span> ${statusTag(m)}${canWrite && isAdminView() ? `<br><button class="btn danger sm" style="margin-top:4px" onclick="openLive('${m.id}')">Score en direct</button>` : ""}` : statusTag(m)}</td>
   <td class="hide-m"><small>${scorersText(m) || "—"}</small></td><td class="hide-m">${m.compo && (m.compo.titulaires || []).length ? `<span class="tag ${m.compo.public === false ? "t-grey" : "t-green"}">${esc(m.compo.formation)}${m.compo.public === false ? " · cachée" : ""}</span>` : "—"}</td>${canWrite && isAdminView() ? `<td class="act"><button class="icon-btn" title="Composition d'équipe" onclick="openCompo('${m.id}')">${I.shirt}</button><button class="icon-btn" title="Créer l'affiche" onclick="openPoster('${m.id}')">${I.poster}</button><button class="icon-btn" title="Modifier" onclick="openForm('matches','${m.id}')">${I.edit}</button><button class="icon-btn" title="Supprimer" onclick="askDelete('matches','${m.id}')">${I.trash}</button></td>` : "<td></td>"}</tr>`; }).join("")}
@@ -2946,7 +2961,7 @@ function liveRender() {
   const plist = sq ? ps.filter(p => sq.has(p.id)) : ps;
   const reds = new Set(matchEvents(m).filter(e => e.type === "rouge").map(e => e.playerId));
   const onField = lu ? ps.filter(p => lu.titulaires.some(t => t.playerId === p.id) && !reds.has(p.id)) : ps;
-  const bench = lu ? ps.filter(p => lu.remplacants.includes(p.id)) : ps;
+  const bench = lu ? (isAmical(m) ? ps.filter(p => !lu.titulaires.some(t => t.playerId === p.id) && !reds.has(p.id)) : ps.filter(p => lu.remplacants.includes(p.id))) : ps;
   const pOpt = (list, ph) => `<option value="">— ${ph} —</option>` + list.map(p => `<option value="${p.id}">${p.numero ? esc(p.numero) + ". " : ""}${esc(p.prenom)} ${esc(p.nom)}</option>`).join("");
   const minIn = `<input class="input" id="lvM" type="number" min="1" max="130" value="${esc(min)}" placeholder="min" style="max-width:90px">`;
   const box = (title, inner, btn) => `<div class="card" style="margin-top:12px"><h3>${title}</h3><div style="display:flex;gap:8px;flex-wrap:wrap">${inner}</div>
@@ -2954,7 +2969,7 @@ function liveRender() {
   let form = "";
   if (LV.mode === "but") form = box(`But de ${nom}`, `<select class="input" id="lvP" style="flex:1;min-width:150px">${pOpt(plist, "Buteur")}<option value="csc">But contre son camp</option></select><select class="input" id="lvA" style="flex:1;min-width:150px"><option value="">— Sans passe —</option>${plist.map(p => `<option value="${p.id}">🅰 ${esc(p.prenom)} ${esc(p.nom)}</option>`).join("")}</select>${minIn}`, `<button class="btn ok sm" onclick="liveGoal('pour')">Valider le but</button>`);
   if (LV.mode === "sub") form = box("🔁 Remplacement", `<select class="input" id="lvOut" style="flex:1;min-width:150px">${pOpt(onField, "⬇ Joueur qui sort")}</select><select class="input" id="lvIn" style="flex:1;min-width:150px">${pOpt(bench, "⬆ Joueur qui entre")}</select>${minIn}`, `<button class="btn ok sm" onclick="liveEvent('sub')">Valider le changement</button>`) +
-    (lu && !bench.length ? `<p class="muted" style="font-size:12.5px">Aucun remplaçant disponible : ajoutez des remplaçants dans la composition.</p>` : "");
+    (lu && !bench.length ? `<p class="muted" style="font-size:12.5px">Aucun remplaçant disponible : ajoutez des remplaçants dans la composition.</p>` : "") + (isAmical(m) ? `<p class="muted" style="font-size:12.5px">Match amical : remplacements illimités, n'importe quel joueur de l'effectif peut entrer et un joueur sorti peut revenir.</p>` : "");
   if (LV.mode === "jaune" || LV.mode === "rouge") form = box(LV.mode === "jaune" ? "🟨 Carton jaune" : "🟥 Carton rouge", `<select class="input" id="lvC" style="flex:1;min-width:180px">${pOpt(lu ? ps.filter(p => sq.has(p.id) && !reds.has(p.id)) : ps, "Joueur")}</select>${minIn}`, `<button class="btn ${LV.mode === "jaune" ? "yel" : "red2"} sm" onclick="liveEvent('${LV.mode}')">Valider le carton</button>`);
   $("#modal").innerHTML = `<header><h2>Match en direct · ${esc(m.adversaire)}</h2><button class="icon-btn" onclick="closeModal()">${I.x}</button></header><div class="body" style="display:block">
   <div class="match-head"><div class="tm">${nom}</div><div><div class="sc">${+m.butsPour || 0} - ${+m.butsContre || 0}</div><div style="margin-top:6px">${statusTag(m)}</div></div><div class="tm">${esc(m.adversaire)}</div></div>
@@ -3901,14 +3916,14 @@ function vFHome() {
       ${nx ? `<div class="vs"><div class="team">${nx.lieu === "Extérieur" ? esc(nx.adversaire) : nom}</div><div class="vsb">VS</div><div class="team">${nx.lieu === "Extérieur" ? nom : esc(nx.adversaire)}</div></div><div class="meta">${fmtDay(nx.date)}${nx.heure ? " · " + esc(nx.heure) : ""} · ${esc(nx.competition || "")}${nx.stade ? " · " + esc(nx.stade) : ""}</div><div style="text-align:center;margin-top:12px"><button class="btn gold sm" onclick="openMatch('${nx.id}')">Voir la fiche du match</button></div>` : `<div class="meta" style="padding:26px 0">Aucun match programmé pour le moment.</div>`}
     </div>
     <div class="card"><h3>Derniers résultats <span class="form-strip">${last.slice().reverse().map(m => `<span class="res ${result(m)}">${result(m)}</span>`).join("")}</span></h3>
-      ${last.length ? `<div class="list">${last.map(m => `<div class="li" style="cursor:pointer" onclick="openMatch('${m.id}')"><div><b>${esc(m.adversaire)}</b><br><small class="muted">${fmtDate(m.date)} · ${esc(m.competition || "")}</small></div><span class="score">${m.butsPour} – ${m.butsContre}</span></div>`).join("")}</div>` : empty("Aucun résultat pour l'instant")}
+      ${last.length ? `<div class="list">${last.map(m => `<div class="li" style="cursor:pointer" onclick="openMatch('${m.id}')"><div><b>${esc(m.adversaire)}</b><br><small class="muted">${fmtDate(m.date)} · ${esc(m.competition || "")}</small>${motmTxt(m)}</div><span class="score">${m.butsPour} – ${m.butsContre}</span></div>`).join("")}</div>` : empty("Aucun résultat pour l'instant")}
     </div>
   </div>
   <div class="grid two" style="margin-top:16px">
     <div class="card"><h3>Actualités <a href="#annonces" class="muted" style="font-size:13px;font-family:Inter">Tout voir</a></h3>
       ${ann.length ? `<div class="list">${ann.map(a => `<a class="li" href="#annonces" style="text-decoration:none;color:inherit"><div><b>${esc(a.titre)}</b><br><small class="muted">${ago(a.date)}</small></div></a>`).join("")}</div>` : empty("Aucune actualité", "mega")}
     </div>
-    <div class="card"><h3>Meilleurs buteurs</h3>${leaderList(topOf(goalsBy(), 3), "but(s)")}<h3 style="margin-top:14px">Meilleurs passeurs</h3>${leaderList(topOf(assistsBy(), 3), "passe(s)")}</div>
+    <div class="card"><h3>Meilleurs buteurs</h3>${leaderList(topOf(goalsBy(), 3), "but(s)")}<h3 style="margin-top:14px">Meilleurs passeurs</h3>${leaderList(topOf(assistsBy(), 3), "passe(s)")}${Object.keys(motmBy()).length ? `<h3 style="margin-top:14px">⭐ Hommes du match</h3>${leaderList(topOf(motmBy(), 3), "fois")}` : ""}</div>
   </div>
   <div class="grid two" style="margin-top:16px">
     <div class="card"><h3>Boutique du club <a href="#boutique" class="muted" style="font-size:13px;font-family:Inter">Voir tout</a></h3>${S.boutique.filter(a => a.actif !== false).length ? `<div class="gal" style="grid-template-columns:repeat(3,1fr)">${S.boutique.filter(a => a.actif !== false).slice(0, 3).map(a => `<div class="gi" onclick="location.hash='#boutique';setTimeout(()=>openArticle('${a.id}'),50)">${shopPhotos(a).length ? `<img src="/media/${esc(shopPhotos(a)[0])}" alt="" loading="lazy">` : `<div style="height:100%;display:grid;place-items:center;font-size:34px">🛍️</div>`}<span>${esc(a.nom)} · ${money(a.prix)}</span></div>`).join("")}</div>` : empty("La boutique arrive bientôt", "bag")}</div>
