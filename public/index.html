@@ -740,7 +740,26 @@ let SYNC = "Connexion…";
 function hideBoot() { const b = document.getElementById("boot"); if (!b) return; b.style.opacity = "0"; setTimeout(() => b.remove(), 260); }
 async function initStore() {
   try { const d = await api("GET", "state"); applyState(d); afterLogin(); hideBoot(); api("GET", "version").then(v => { VERSION = v.v; }, () => {}); }
-  catch (e) { hideBoot(); if (e.status !== 401) { $("#view").innerHTML = `<div class="card">${empty("Le serveur ne répond pas. Patientez quelques secondes puis rechargez la page (le serveur gratuit met jusqu'à une minute à se réveiller).", "gear")}</div>`; } }
+  catch (e) { hideBoot(); if (e.status !== 401) fatalScreen(e); }
+}
+// Écran visible en cas de problème (au lieu d'une page blanche) : message, détail technique, réessayer, réparer
+function fatalScreen(e) {
+  console.error(e);
+  const serveur = !e || !e.status ? (e instanceof TypeError && /fetch|network|Failed/i.test(String(e.message))) : e.status >= 500;
+  const msg = e && e.status ? `Le serveur a répondu « ${e.message} » (code ${e.status}).` : serveur ? "Le serveur ne répond pas." : "L'application a rencontré une erreur d'affichage.";
+  let d = document.getElementById("fatal"); if (!d) { d = document.createElement("div"); d.id = "fatal"; document.body.appendChild(d); }
+  d.style.cssText = "position:fixed;inset:0;z-index:998;background:#f4f5fa;display:flex;align-items:center;justify-content:center;padding:20px;font-family:Inter,system-ui,sans-serif";
+  d.innerHTML = `<div style="max-width:480px;background:#fff;border-radius:16px;padding:24px;box-shadow:0 8px 30px rgba(0,0,0,.1);text-align:center">
+    <div style="font-size:40px">⚽</div><h2 style="margin:8px 0;color:#1e1882">AFM ne peut pas s'ouvrir</h2>
+    <p style="margin:0 0 6px">${esc(msg)}</p>
+    <p style="margin:0 0 16px;font-size:14px;color:#666">${serveur ? "Le serveur peut mettre jusqu'à une minute à se réveiller : patientez puis réessayez." : "Appuyez sur « Réparer l'application » : elle se recharge avec la dernière version."}</p>
+    <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button class="btn" onclick="location.reload()">Réessayer</button><button class="btn gold" onclick="reparerApp()">Réparer l'application</button></div>
+    <p style="margin:16px 0 0;font-size:11px;color:#999;word-break:break-word">Détail pour le support : ${esc(String((e && (e.stack || e.message)) || e).slice(0, 300))}</p></div>`;
+}
+async function reparerApp() {
+  try { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map(r => r.unregister())); } catch (e) {}
+  try { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } catch (e) {}
+  location.reload();
 }
 function afterLogin() {
   $("#login").style.display = "none"; document.querySelector(".app").style.display = "";
@@ -825,7 +844,12 @@ const isAmical = m => !!m && m.competition === "Amical";
 function bilan() { const r = { J: 0, V: 0, N: 0, D: 0, BP: 0, BC: 0, pts: 0, am: 0 }; played().forEach(m => { const x = result(m); r.J++; r[x]++; r.BP += +m.butsPour; r.BC += +m.butsContre; if (isAmical(m)) r.am++; else r.pts += x === "V" ? 3 : x === "N" ? 1 : 0; }); return r; }
 const motmOf = mid => { const r = (S.jeu && S.jeu.motm || {})[mid]; return r && pById(r.playerId) ? r : null; };
 function motmBy() { const g = {}; Object.values((S.jeu && S.jeu.motm) || {}).forEach(r => { if (r.playerId) g[r.playerId] = (g[r.playerId] || 0) + 1; }); return g; }
-const motmTxt = m => { const r = motmOf(m.id); return r ? `<br><small style="color:#a16207;font-weight:600">⭐ Homme du match : ${esc(pName(r.playerId))}</small>` : ""; };
+const motmTxt = m => {
+  const r = motmOf(m.id); if (r) return `<br><small style="color:#a16207;font-weight:600">⭐ Homme du match : ${esc(pName(r.playerId))}</small>`;
+  const v = (S.jeu && S.jeu.votes || {})[m.id]; if (!v || !v.ouvert) return "";
+  const lead = v.res.find(([pid]) => pById(pid));
+  return `<br><small style="color:#a16207">⭐ Vote des fans en cours${isAdminView() && lead ? ` · en tête : <b>${esc(pName(lead[0]))}</b> (${lead[1]} vote${lead[1] > 1 ? "s" : ""})` : ` · ${v.total} vote(s)`}</small>`;
+};
 /** Liste des buts d'un match : [{playerId, passeurId, minute}] (compatible avec l'ancien format « buteurs ») */
 function matchGoals(m) {
   if (Array.isArray(m.buts)) return m.buts;
@@ -2177,7 +2201,7 @@ function openClassement() {
 }
 function jeuCards() {
   if (!S.jeu) return "";
-  const elu = sortedMatches().filter(m => motmOf(m.id) && m.fin && Date.now() - Date.parse(m.fin) < 10 * 864e5).pop();
+  const elu = sortedMatches().filter(m => motmOf(m.id) && Date.now() - Date.parse((m.fin || m.date + "T12:00:00Z")) < 10 * 864e5).pop();
   const eluCard = elu ? (() => { const r = motmOf(elu.id), p = pById(r.playerId); return `<div class="card jeu-card"><div class="jeu-h"><span class="jeu-ic">⭐</span><div><b>Homme du match élu par les supporters</b><br><small>${esc(S.settings.nom || "AFM")} ${+elu.butsPour || 0} - ${+elu.butsContre || 0} ${esc(elu.adversaire)}</small></div></div><div style="display:flex;gap:12px;align-items:center">${avatar(p, 56)}<div><b style="font-size:18px">${esc(p.prenom)} ${esc(p.nom)}</b><br><small class="muted">${pct(r.n, r.total)} % des ${r.total} votes${p.poste ? " · " + esc(p.poste) : ""}</small></div></div></div>`; })() : "";
   const nx = upcomingMatches()[0];
   const votes = sortedMatches().filter(m => (S.jeu.votes || {})[m.id] && S.jeu.votes[m.id].ouvert).reverse().slice(0, 2);
