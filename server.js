@@ -51,7 +51,8 @@ function makeStore() {
   if (process.env.DATABASE_URL) {
     const { Pool } = require("pg");
     const ssl = /localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL) || process.env.PGSSLMODE === "disable" ? false : { rejectUnauthorized: false };
-    const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl, max: 5 });
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl, max: 5, idleTimeoutMillis: 10000 }); // connexions fermées vite : Neon peut se mettre en veille
+    pool.on("error", e => console.error("Base de données :", e.message));
     return {
       kind: "postgres",
       async init() {
@@ -96,7 +97,42 @@ function makeStore() {
     async delMedia(id) { await fsp.rm(path.join(mediaDir, id), { force: true }); await fsp.rm(path.join(mediaDir, id + ".type"), { force: true }); },
   };
 }
-const store = makeStore();
+/**
+ * Mémoire du serveur : toutes les données (sauf les images) sont gardées en mémoire après le premier chargement.
+ * Les lectures ne touchent plus la base Neon ; seules les écritures y vont. La base peut ainsi se mettre en
+ * veille (au bout de 5 min sans requête) et le quota gratuit de Neon n'est plus consommé 24 h/24.
+ */
+function withMemory(base) {
+  let mem = null, loading = null, ver = 0; const t0 = Date.now().toString(36);
+  const clone = d => JSON.parse(JSON.stringify(d));
+  async function load() {
+    if (mem) return mem;
+    if (!loading) loading = base.snapshot().then(snap => { const m = new Map(); for (const [col, docs] of Object.entries(snap)) { const c = new Map(); for (const d of docs) { const { id, ...rest } = d; c.set(id, rest); } m.set(col, c); } mem = m; return m; }).catch(e => { loading = null; throw e; });
+    return loading;
+  }
+  const colOf = (m, col) => { let c = m.get(col); if (!c) { c = new Map(); m.set(col, c); } return c; };
+  const mediaCache = new Map(); let mediaBytes = 0; const MEDIA_MAX = 40 * 1024 * 1024;
+  return {
+    kind: base.kind,
+    async init() { await base.init(); await load(); },
+    async all(col) { const m = await load(); return [...colOf(m, col)].map(([id, d]) => ({ ...clone(d), id })); },
+    async snapshot() { const m = await load(); const o = {}; for (const [col, c] of m) o[col] = [...c].map(([id, d]) => ({ ...clone(d), id })); return o; },
+    async get(col, id) { const m = await load(); const d = colOf(m, col).get(id); return d ? { ...clone(d), id } : null; },
+    async put(col, id, data) { const { id: _x, ...rest } = data || {}; const d = clone(rest); await base.put(col, id, d); colOf(await load(), col).set(id, d); ver++; },
+    async del(col, id) { await base.del(col, id); colOf(await load(), col).delete(id); ver++; },
+    async version() { return t0 + ":" + ver; },
+    async putMedia(id, mime, buf) { await base.putMedia(id, mime, buf); },
+    async getMedia(id) {
+      const hit = mediaCache.get(id); if (hit) { mediaCache.delete(id); mediaCache.set(id, hit); return hit; }
+      const r = await base.getMedia(id); if (!r) return null;
+      const size = (r.data && r.data.length) || 0;
+      if (size < 2 * 1024 * 1024) { mediaCache.set(id, r); mediaBytes += size; while (mediaBytes > MEDIA_MAX && mediaCache.size) { const [k, v] = mediaCache.entries().next().value; mediaCache.delete(k); mediaBytes -= (v.data && v.data.length) || 0; } }
+      return r;
+    },
+    async delMedia(id) { const r = mediaCache.get(id); if (r) { mediaBytes -= (r.data && r.data.length) || 0; mediaCache.delete(id); } await base.delMedia(id); },
+  };
+}
+const store = withMemory(makeStore());
 
 /* ------------------------------------------------------------------ */
 /* Mots de passe, sessions, téléphones                                 */
@@ -317,7 +353,7 @@ async function stateFor(user) {
   const G = (c, id) => { const d = (SNAP[c] || []).find(x => x.id === id); return d ? { ...d } : null; };
 
   const out = {};
-  out.jeu = jeuFor(user, A);
+  try { out.jeu = jeuFor(user, A); } catch (e) { console.error("jeu des supporters :", e); out.jeu = { pronos: {}, votes: {}, top: [], moi: null, motm: {} }; }
   const settings = G("settings", "club");
   out.settings = settings ? (({ id, ...s }) => s)(settings) : null;
   for (const c of LIBRARY_COLS) out[c] = A(c);
@@ -573,14 +609,17 @@ async function r2Delete(key) { if (!R2.ok || !/^(joueurs|galerie|live)\//.test(k
 const VOTE_JOURS = 3; // le vote pour l'homme du match reste ouvert 3 jours après la fin
 const pronoFerme = m => !!(m.debut || m.fin || ["Reporté", "Annulé"].includes(m.statut) || (kickoffUtc(m) && Date.now() >= kickoffUtc(m)));
 const scoreOk = m => m.butsPour !== "" && m.butsPour != null && m.butsContre !== "" && m.butsContre != null && !isNaN(+m.butsPour) && !isNaN(+m.butsContre);
-const finTs = m => { const t = Date.parse(m.fin || ""); return isNaN(t) ? (kickoffUtc(m) ? kickoffUtc(m) + 2 * 3600e3 : 0) : t; };
-const voteOuvert = m => !!m.fin && !m.voteClos && Date.now() - finTs(m) < VOTE_JOURS * 864e5;
+const finTs = m => { const t = Date.parse(m.fin || ""); if (!isNaN(t)) return t; if (kickoffUtc(m)) return kickoffUtc(m) + 2 * 3600e3; const d = Date.parse(String(m.date || "") + "T23:00:00Z"); return isNaN(d) ? 0 : d; };
+// Match terminé : bouton « Fin du match » appuyé, OU score saisi et heure du match passée de 2 h
+const fini = m => !!m.fin || (scoreOk(m) && !["Reporté", "Annulé"].includes(m.statut) && (kickoffUtc(m) ? Date.now() > kickoffUtc(m) + 2 * 3600e3 : String(m.date || "9") < new Date().toISOString().slice(0, 10)));
+const notifySafe = async (ids, msg) => { try { await notify(await ids, msg); } catch (e) { console.error("notification :", e.message); } };
+const voteOuvert = m => fini(m) && !m.voteClos && Date.now() - finTs(m) < VOTE_JOURS * 864e5;
 // Annonce automatique de l'homme du match quand le vote se termine (vérifiée toutes les 10 minutes)
 async function annoncerMotm() {
   try {
     const matches = await store.all("matches"); let votes = null;
     for (const m of matches) {
-      if (!m.fin || voteOuvert(m)) continue;
+      if (!fini(m) || voteOuvert(m)) continue;
       const closAt = (m.voteClos && Date.parse(m.voteClos)) || finTs(m) + VOTE_JOURS * 864e5;
       if (Date.now() - closAt > 2 * 864e5) continue; // pas d'annonce pour les anciens matchs
       if (await store.get("motmnotif", m.id)) continue;
@@ -612,13 +651,13 @@ function jeuFor(user, A) {
   const PM = byMatch(pronos), VM = byMatch(votes);
   for (const m of matches) {
     const pr = PM[m.id] || [], vo = VM[m.id] || [];
-    if (pr.length || !m.fin) {
+    if (pr.length || !fini(m)) {
       const rep = { V: 0, N: 0, D: 0 }; pr.forEach(x => rep[issue(+x.pour, +x.contre)]++);
       const mine = pr.find(x => x.userId === user.id);
       out.pronos[m.id] = { n: pr.length, ...rep, mine: mine ? { pour: mine.pour, contre: mine.contre, pts: mine.pts } : null, ferme: pronoFerme(m) };
     }
-    if (m.fin && scoreOk(m)) for (const x of pr) { const ex = +x.pour === +m.butsPour && +x.contre === +m.butsContre; const g = ex ? 3 : issue(+x.pour, +x.contre) === issue(+m.butsPour, +m.butsContre) ? 1 : 0; add(x.userId, g); if (out.pronos[m.id] && out.pronos[m.id].mine && x.userId === user.id) out.pronos[m.id].mine.pts = g; }
-    if (m.fin) {
+    if (fini(m) && scoreOk(m)) for (const x of pr) { const ex = +x.pour === +m.butsPour && +x.contre === +m.butsContre; const g = ex ? 3 : issue(+x.pour, +x.contre) === issue(+m.butsPour, +m.butsContre) ? 1 : 0; add(x.userId, g); if (out.pronos[m.id] && out.pronos[m.id].mine && x.userId === user.id) out.pronos[m.id].mine.pts = g; }
+    if (fini(m)) {
       const cnt = {}; vo.forEach(x => { cnt[x.playerId] = (cnt[x.playerId] || 0) + 1; add(x.userId, 1); });
       const res = Object.entries(cnt).sort((a, b) => b[1] - a[1]);
       const mine = vo.find(x => x.userId === user.id);
@@ -814,8 +853,11 @@ async function pushHooks(col, old, d, user) {
         if (e.type === "rouge") notify(await usersWhere(() => true), { title: `🟥 Carton rouge${e.minute ? " (" + e.minute + "')" : ""}`, body: `${await pn(e.playerId)}${e.auto ? " (2e jaune)" : ""}`, url: "/#calendrier", tag: "match-" + d.id + "-ev" });
       }
     }
+    if (!d.fin && scoreOk(d) && !scoreOk(old) && fini(d) && voteOuvert(d)) {
+      setTimeout(async () => notifySafe(usersWhere(u => u.role === "fan"), { title: "⭐ Qui est l'homme du match ?", body: `${nom} ${d.butsPour} - ${d.butsContre} ${d.adversaire} : votez pour le meilleur joueur et gagnez 1 point !`, url: "/#accueil", tag: "motm-vote-" + d.id }), 60e3);
+    }
     if (d.fin && !old.fin) {
-      setTimeout(async () => notify(await usersWhere(u => u.role === "fan"), { title: "⭐ Qui est l'homme du match ?", body: `${nom} ${pour} - ${contre} ${d.adversaire} : votez pour le meilleur joueur et gagnez 1 point !`, url: "/#accueil", tag: "motm-" + d.id }), 60000);
+      setTimeout(async () => notifySafe(usersWhere(u => u.role === "fan"), { title: "⭐ Qui est l'homme du match ?", body: `${nom} ${pour} - ${contre} ${d.adversaire} : votez pour le meilleur joueur et gagnez 1 point !`, url: "/#accueil", tag: "motm-" + d.id }), 60000);
       const flags = (await store.get("config", "pushflags")) || {}; flags["f:" + d.id] = 1; await store.put("config", "pushflags", flags);
       notify(await usersWhere(() => true), { title: `🏁 Fin du match : ${nom} ${pour} - ${contre} ${d.adversaire}`, body: pour > contre ? "Victoire ! Merci pour votre soutien 💙" : "Merci pour votre soutien !", url: "/#calendrier", tag: "match-" + d.id });
     }
@@ -1776,15 +1818,21 @@ const server = http.createServer(async (req, res) => {
     if (req.method !== "GET" && req.method !== "HEAD") return fail(res, 405, "Méthode non autorisée");
     return await serveStatic(req, res, pathname);
   } catch (e) {
-    if (!res.headersSent) fail(res, e.status || 500, e.status ? e.message : "Erreur du serveur");
+    const quota = /quota|compute time|suspend|ECONNREFUSED|ETIMEDOUT|terminating connection/i.test(String(e && e.message));
+    if (!res.headersSent) fail(res, e.status || (quota ? 503 : 500), e.status ? e.message : quota ? "La base de données est indisponible (quota Neon épuisé ou base en pause). Réessayez plus tard." : "Erreur du serveur");
     if (!e.status) console.error(e);
   }
 });
 
 (async () => {
-  await store.init();
-  await ensureAdmin();
-  await initPush();
+  // Si la base est indisponible au démarrage (ex. quota Neon épuisé), le serveur démarre quand même
+  // et réessaie toutes les minutes, au lieu de s'arrêter en boucle.
+  const demarrer = async () => { await store.init(); await ensureAdmin(); await initPush(); };
+  try { await demarrer(); }
+  catch (e) {
+    console.error("Base de données indisponible au démarrage :", e.message, "— nouvel essai dans 1 minute");
+    const t = setInterval(async () => { try { await demarrer(); clearInterval(t); console.log("✓ Base de données reconnectée"); } catch (e2) { console.error("Base toujours indisponible :", e2.message); } }, 60000);
+  }
   setInterval(matchTicker, 60000);
   server.listen(PORT, () => { console.log(`AFM en ligne sur le port ${PORT} (stockage : ${store.kind})`); assetLinksCheck(); });
 })().catch(e => { console.error("Démarrage impossible :", e); process.exit(1); });
